@@ -199,10 +199,14 @@ def train_model_with_early_stopping(
     }
 
 
-def compare_baseline_vs_transformer(config: TrainingRunConfig) -> dict[str, Any]:
-    """Train and evaluate both architectures on exactly the same prepared splits."""
+def compare_baseline_vs_transformer(
+    config: TrainingRunConfig,
+    *,
+    prepared_pipeline: PreparedDataPipeline | None = None,
+) -> dict[str, Any]:
+    """Train and evaluate both architectures on one shared prepared pipeline."""
     set_seed(config.seed)
-    pipeline = prepare_ticket_datasets(
+    pipeline = prepared_pipeline or prepare_ticket_datasets(
         sources=config.sources,
         label_field=config.label_field,
         batch_size=config.batch_size,

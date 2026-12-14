@@ -49,6 +49,29 @@ class DistilBERTTrainingConfig:
     device_preference: str = "auto"
     artifact_dir: str = "ml/checkpoints/distilbert"
 
+    def __post_init__(self) -> None:
+        if not self.sources or len(set(self.sources)) != len(self.sources):
+            raise ValueError("sources must contain at least one unique dataset.")
+        if self.label_field not in {"intent_label", "department_label"}:
+            raise ValueError("Unsupported label_field.")
+        for name, value in {
+            "batch_size": self.batch_size,
+            "gradient_accumulation_steps": self.gradient_accumulation_steps,
+            "max_length": self.max_length,
+            "num_epochs": self.num_epochs,
+            "patience": self.patience,
+        }.items():
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer.")
+        if not self.pretrained_model_name.strip():
+            raise ValueError("pretrained_model_name must be non-empty.")
+        if not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be in [0, 1).")
+        if self.learning_rate <= 0 or self.max_grad_norm <= 0 or self.weight_decay < 0:
+            raise ValueError("Invalid optimizer or gradient clipping configuration.")
+        if type(self.seed) is not int:
+            raise ValueError("seed must be an integer.")
+
 
 def _metrics_to_dict(metrics: ClassificationMetrics) -> dict[str, Any]:
     return {
@@ -96,6 +119,12 @@ def _train_distilbert_epoch(
             loss.backward()
 
         if step % gradient_accumulation_steps == 0 or step == len(dataloader):
+            remainder = len(dataloader) % gradient_accumulation_steps
+            if remainder and step == len(dataloader):
+                correction = float(gradient_accumulation_steps) / float(remainder)
+                for parameter in model.parameters():
+                    if parameter.grad is not None:
+                        parameter.grad.mul_(correction)
             if scaler is not None and use_amp:
                 scaler.unscale_(optimizer)
             if max_grad_norm > 0:
@@ -131,7 +160,10 @@ def train_and_evaluate_distilbert(
     set_seed(config.seed)
     start_time = time.perf_counter()
 
-    if splits is None or label_encoder is None:
+    if (splits is None) != (label_encoder is None):
+        raise ValueError("splits and label_encoder must either both be provided or both be omitted.")
+
+    if splits is None and label_encoder is None:
         pipeline = prepare_ticket_datasets(
             sources=config.sources,
             label_field=config.label_field,
@@ -141,6 +173,9 @@ def train_and_evaluate_distilbert(
         )
         splits = pipeline.splits
         label_encoder = pipeline.label_encoder
+
+    if not splits.train or not splits.validation or not splits.test:
+        raise ValueError("Train, validation, and test splits must all be non-empty.")
 
     loaders = build_distilbert_dataloaders(
         splits=splits,
@@ -191,6 +226,8 @@ def train_and_evaluate_distilbert(
             use_amp=use_amp,
             scaler=scaler,
         )
+        if train_metrics.total_samples == 0:
+            raise ValueError("DistilBERT training loader produced no samples.")
         val_metrics = evaluate_model_metrics(
             model=model,
             dataloader=loaders.val_loader,
@@ -198,6 +235,9 @@ def train_and_evaluate_distilbert(
             num_classes=label_encoder.num_classes,
             label_names=label_names,
         )
+
+        if val_metrics.total_samples == 0:
+            raise ValueError("DistilBERT validation loader produced no samples.")
 
         history.append(
             {
@@ -246,6 +286,8 @@ def train_and_evaluate_distilbert(
         num_classes=label_encoder.num_classes,
         label_names=label_names,
     )
+    if test_metrics.total_samples == 0:
+        raise ValueError("DistilBERT test loader produced no samples.")
     test_summary = _metrics_to_dict(test_metrics)
     (output_dir / "test_metrics.json").write_text(
         json.dumps(test_summary, indent=2), encoding="utf-8"
@@ -272,15 +314,22 @@ def compare_all_models(
         seed=custom_cfg.seed,
     )
 
-    base_comparison = compare_baseline_vs_transformer(custom_cfg)
+    shared_fields = ("sources", "label_field", "seed", "max_length")
+    mismatches = [
+        field for field in shared_fields
+        if getattr(custom_cfg, field) != getattr(distil_cfg, field)
+    ]
+    if mismatches:
+        raise ValueError("Three-model comparison settings must match for: " + ", ".join(mismatches))
 
     pipeline = prepare_ticket_datasets(
         sources=distil_cfg.sources,
         label_field=distil_cfg.label_field,
-        batch_size=distil_cfg.batch_size,
+        batch_size=custom_cfg.batch_size,
         max_length=distil_cfg.max_length,
         seed=distil_cfg.seed,
     )
+    base_comparison = compare_baseline_vs_transformer(custom_cfg, prepared_pipeline=pipeline)
     distilbert_result = train_and_evaluate_distilbert(
         distil_cfg,
         splits=pipeline.splits,
@@ -290,6 +339,7 @@ def compare_all_models(
     full_comparison = {
         "sources": list(distil_cfg.sources),
         "label_field": distil_cfg.label_field,
+        "dataset_report": pipeline.report,
         "baseline": base_comparison["baseline"],
         "custom_transformer": base_comparison["custom_transformer"],
         "distilbert": distilbert_result,
