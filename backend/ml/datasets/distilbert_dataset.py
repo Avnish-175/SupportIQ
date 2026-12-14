@@ -22,6 +22,12 @@ class DistilBERTDataset(Dataset[dict[str, Any]]):
         label_field: str = "intent_label",
         max_length: int = 128,
     ) -> None:
+        if label_field not in {"intent_label", "department_label"}:
+            raise ValueError("label_field must be intent_label or department_label.")
+        if type(max_length) is not int or max_length < 1:
+            raise ValueError("max_length must be a positive integer.")
+        if label_encoder.num_classes < 2:
+            raise ValueError("label_encoder must contain at least two classes.")
         self.tokenizer = tokenizer
         self.label_encoder = label_encoder
         self.label_field = label_field
@@ -29,9 +35,9 @@ class DistilBERTDataset(Dataset[dict[str, Any]]):
 
         known_labels = set(label_encoder.label_to_idx.keys())
         self.samples = [
-            r
-            for r in records
+            r for r in records
             if getattr(r, label_field, None) in known_labels
+            and isinstance(r.ticket_text, str) and r.ticket_text.strip()
         ]
 
     def __len__(self) -> int:
@@ -70,6 +76,16 @@ def build_distilbert_dataloaders(
     num_workers: int = 0,
 ) -> DistilBERTDataLoaders:
     """Create DistilBERT DataLoaders from existing leakage-free DatasetSplits."""
+    if not isinstance(pretrained_model_name, str) or not pretrained_model_name.strip():
+        raise ValueError("pretrained_model_name must be a non-empty string.")
+    if type(max_length) is not int or max_length < 1:
+        raise ValueError("max_length must be a positive integer.")
+    if type(batch_size) is not int or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer.")
+    if type(num_workers) is not int or num_workers < 0:
+        raise ValueError("num_workers must be a non-negative integer.")
+    if label_encoder.num_classes < 2:
+        raise ValueError("label_encoder must contain at least two classes.")
     tokenizer = AutoTokenizer.from_pretrained(pretrained_model_name)
     collator = DataCollatorWithPadding(tokenizer=tokenizer, return_tensors="pt")
 
@@ -94,6 +110,9 @@ def build_distilbert_dataloaders(
         label_field=label_field,
         max_length=max_length,
     )
+
+    if not len(train_ds) or not len(val_ds) or not len(test_ds):
+        raise ValueError("All DistilBERT splits must be non-empty and use labels known to the training LabelEncoder.")
 
     return DistilBERTDataLoaders(
         train_loader=DataLoader(
