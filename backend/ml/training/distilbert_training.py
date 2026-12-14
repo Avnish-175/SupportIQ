@@ -16,6 +16,7 @@ from ml.evaluation.metrics import (
     ClassificationMetrics,
     EpochMetrics,
     evaluate_model_metrics,
+    measure_inference_latency,
 )
 from ml.models.distilbert import DistilBERTConfig, SupportIQDistilBERTClassifier
 from ml.preprocessing.vocab import LabelEncoder
@@ -283,6 +284,7 @@ def train_and_evaluate_distilbert(
     load_checkpoint(
         best_ckpt_path, model=model, device_preference=config.device_preference
     )
+    inference_latency = measure_inference_latency(model, loaders.val_loader, device)
     test_metrics = evaluate_model_metrics(
         model=model,
         dataloader=loaders.test_loader,
@@ -303,6 +305,7 @@ def train_and_evaluate_distilbert(
         "best_val_macro_f1": best_val_macro_f1,
         "duration_seconds": duration_seconds,
         "parameter_stats": parameter_stats,
+        "inference_latency": inference_latency,
         "test_metrics": test_summary,
     }
 

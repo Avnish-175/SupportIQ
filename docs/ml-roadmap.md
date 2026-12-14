@@ -40,6 +40,7 @@
 ### Phase 12 — Model training, evaluation, and selection
 - Train supported models only after the local dataset/artifact setup is ready.
 - Evaluate accuracy, precision, recall, macro-F1, per-class performance, inference latency, and model size.
+- Measure inference latency on a fixed validation batch after restoring each model’s best checkpoint; keep held-out test data for final predictive metrics only.
 - Compare baseline, custom Transformer, full DistilBERT, and LoRA on identical splits.
 - Select an active model based on measured results, not assumptions.
 

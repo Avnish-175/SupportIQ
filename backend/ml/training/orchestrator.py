@@ -101,21 +101,23 @@ def _format_markdown_report(report: dict[str, Any]) -> str:
         f"- **Label Field**: `{report['label_field']}`",
         f"- **Created At**: {report['created_at']}",
         "",
-        "| Architecture | Status | Accuracy | Macro F1 | Weighted F1 | Duration (s) | Size (bytes) | Trainable Params |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Architecture | Status | Accuracy | Macro F1 | Weighted F1 | Run Duration (s) | Inference (ms/sample) | Size (bytes) | Trainable Params |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arch, entry in report["results"].items():
         if entry.get("status") != "completed":
-            lines.append(f"| {arch} | failed | N/A | N/A | N/A | N/A | N/A | N/A |")
+            lines.append(f"| {arch} | failed | N/A | N/A | N/A | N/A | N/A | N/A | N/A |")
             continue
         tm = entry["test_metrics"]
         dur = entry.get("duration_seconds")
         size = entry.get("storage_size_bytes")
         params = entry.get("parameter_stats", {}).get("trainable_parameters")
+        latency = entry.get("inference_latency", {}).get("milliseconds_per_sample")
         lines.append(
             f"| {arch} | completed | {tm['accuracy']:.4f} | {tm['macro_f1']:.4f} | "
             f"{tm['weighted_f1']:.4f} | "
             f"{f'{dur:.2f}' if dur is not None else 'unavailable'} | "
+            f"{latency if latency is not None else 'unavailable'} | "
             f"{size if size is not None else 'unavailable'} | "
             f"{params if params is not None else 'unavailable'} |"
         )
@@ -250,6 +252,8 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
                 or not isinstance(res.get("test_metrics"), dict)
                 or "macro_f1" not in res["test_metrics"]
                 or res.get("best_val_macro_f1") is None
+                or not isinstance(res.get("inference_latency"), dict)
+                or res["inference_latency"].get("milliseconds_per_sample") is None
             ):
                 raise ValueError("Training returned incomplete validation/test metrics.")
             res["status"] = "completed"

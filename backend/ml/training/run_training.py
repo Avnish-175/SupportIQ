@@ -10,7 +10,7 @@ import torch.nn as nn
 from torch.optim import AdamW
 
 from ml.datasets.pipeline import PreparedDataPipeline, prepare_ticket_datasets
-from ml.evaluation.metrics import ClassificationMetrics, evaluate_model_metrics
+from ml.evaluation.metrics import ClassificationMetrics, evaluate_model_metrics, measure_inference_latency
 from ml.models.classifier import BaselineAttentionClassifier
 from ml.models.transformer import SupportIQTransformerClassifier, TransformerConfig
 from ml.training.trainer import load_checkpoint, save_checkpoint, train_one_epoch
@@ -178,6 +178,7 @@ def train_model_with_early_stopping(
     load_checkpoint(
         best_ckpt_path, model=model, device_preference=config.device_preference
     )
+    inference_latency = measure_inference_latency(model, pipeline.val_loader, device)
     test_metrics = evaluate_model_metrics(
         model=model,
         dataloader=pipeline.test_loader,
@@ -195,6 +196,7 @@ def train_model_with_early_stopping(
     return {
         "best_epoch": best_epoch,
         "best_val_macro_f1": best_val_macro_f1,
+        "inference_latency": inference_latency,
         "test_metrics": test_summary,
     }
 

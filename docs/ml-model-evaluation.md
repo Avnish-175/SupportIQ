@@ -11,7 +11,7 @@
 
 Each completed run records:
 - `accuracy`, `macro_precision`, `macro_recall`, `macro_f1`, `weighted_f1`, `per_class`, `confusion_matrix`.
-- `duration_seconds`, `storage_size_bytes`, and `parameter_stats`.
+- `duration_seconds`, `storage_size_bytes`, `parameter_stats`, and `inference_latency` (milliseconds per sample and per batch).
 - Outputs both `comparison_report.json` and `comparison_report.md`, distinguishing `unavailable` (`None`) from `0.0`.
 
 ## 3. Model Selection (`ml/evaluation/selection.py`)
@@ -26,3 +26,8 @@ Each completed run records:
 ## 4. Evaluation Integrity
 
 Validation macro F1 is used for early stopping and cross-architecture model selection. The held-out test split is evaluated only after checkpoint selection and is used for final reporting, not for choosing the winning architecture. Parameter counts include both trainable and total parameters for every supported architecture.
+
+
+## 5. Inference Latency Measurement
+
+Inference latency is measured on a fixed batch of up to four examples from the validation loader after restoring the best validation checkpoint. All architectures use the same maximum benchmark batch size. The measurement excludes dataset loading and input transfer, and times model forward execution only. It performs five warm-up iterations and thirty timed iterations by default, synchronizing CUDA before and after timing. Results include the actual batch size, device, total duration, milliseconds per batch, and milliseconds per sample. The held-out test set is not used for latency measurement or model selection.
