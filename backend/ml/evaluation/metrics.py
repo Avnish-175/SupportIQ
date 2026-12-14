@@ -166,19 +166,22 @@ def measure_inference_latency(
     *,
     warmup_iterations: int = 5,
     measurement_iterations: int = 30,
+    max_batch_size: int = 4,
 ) -> dict[str, float | int | str]:
     """Measure model-forward latency on one fixed validation batch."""
     if type(warmup_iterations) is not int or warmup_iterations < 0:
         raise ValueError("warmup_iterations must be a non-negative integer.")
     if type(measurement_iterations) is not int or measurement_iterations < 1:
         raise ValueError("measurement_iterations must be a positive integer.")
+    if type(max_batch_size) is not int or max_batch_size < 1:
+        raise ValueError("max_batch_size must be a positive integer.")
     try:
         batch = next(iter(dataloader))
     except StopIteration as exc:
         raise ValueError("Cannot measure latency on an empty dataloader.") from exc
 
-    input_ids = batch["input_ids"].to(device)
-    attention_mask = batch["attention_mask"].to(device)
+    input_ids = batch["input_ids"][:max_batch_size].to(device)
+    attention_mask = batch["attention_mask"][:max_batch_size].to(device)
     batch_size = int(input_ids.size(0))
     if batch_size < 1:
         raise ValueError("Latency measurement batch must contain at least one sample.")
@@ -199,6 +202,7 @@ def measure_inference_latency(
     total_samples = batch_size * measurement_iterations
     return {
         "batch_size": batch_size,
+        "max_batch_size": max_batch_size,
         "warmup_iterations": warmup_iterations,
         "measurement_iterations": measurement_iterations,
         "total_samples": total_samples,
