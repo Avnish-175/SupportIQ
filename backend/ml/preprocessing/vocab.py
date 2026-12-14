@@ -156,3 +156,14 @@ class LabelEncoder:
         if idx not in self.idx_to_label:
             raise KeyError(f"Unknown label index: {idx}")
         return self.idx_to_label[idx]
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(
+            json.dumps(self.label_to_idx, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    @classmethod
+    def load(cls, path: str | Path) -> "LabelEncoder":
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls(label_to_idx=data)
