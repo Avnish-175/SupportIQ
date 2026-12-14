@@ -120,6 +120,7 @@ def train_model_with_early_stopping(
     best_ckpt_path = output_dir / "best_model.pt"
 
     for epoch in range(1, config.num_epochs + 1):
+        print(f"[Training] Epoch {epoch}/{config.num_epochs} started", flush=True)
         train_metrics = train_one_epoch(
             model=model,
             dataloader=pipeline.train_loader,
@@ -137,6 +138,13 @@ def train_model_with_early_stopping(
         )
         if val_metrics.total_samples == 0:
             raise ValueError("Validation evaluation produced no samples.")
+
+        print(
+            f"[Training] Epoch {epoch} complete | "
+            f"train_loss={train_metrics.loss:.4f} | "
+            f"val_macro_f1={val_metrics.macro_f1:.4f}",
+            flush=True,
+        )
 
         history.append({
             "epoch": epoch,
