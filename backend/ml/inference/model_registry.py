@@ -15,12 +15,18 @@ class ModelRegistry:
 
     def register(self, info: ModelVersionInfo) -> ModelVersionInfo:
         with self._lock:
+            key = (info.model_name, info.version)
+            existing = self._versions.get(key)
+            if existing is not None and existing.is_active:
+                raise ModelUnavailableError(
+                    "An active model version cannot be overwritten; register a new version."
+                )
             stored = replace(
                 info,
                 is_active=False,
                 created_at=info.created_at or datetime.now(timezone.utc),
             )
-            self._versions[(info.model_name, info.version)] = stored
+            self._versions[key] = stored
             return stored
 
     def activate(self, model_name: str, version: str) -> ModelVersionInfo:
@@ -32,6 +38,8 @@ class ModelRegistry:
                     f"Model {model_name}:{version} is not registered."
                 )
             target = self._versions[key]
+            # Validate before deactivating the current version so a bad candidate
+            # can never leave the prediction task without its previous active model.
             validate_artifacts_exist(target)
 
             for k, existing in list(self._versions.items()):

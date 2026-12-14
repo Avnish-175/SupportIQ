@@ -122,6 +122,7 @@ def load_model_bundle(
             ),
             max_length=max_length,
             dropout=float(cfg_data.get("dropout", 0.2)),
+            local_files_only=True,
         )
         model = SupportIQDistilBERTClassifier(d_cfg)
         ckpt = torch.load(root / "best_model.pt", map_location=device, weights_only=True)
@@ -147,6 +148,7 @@ def load_model_bundle(
             r=int(cfg_data.get("r", 8)),
             lora_alpha=int(cfg_data.get("lora_alpha", 16)),
             lora_dropout=float(cfg_data.get("lora_dropout", 0.1)),
+            local_files_only=True,
         )
         model = SupportIQDistilBERTLoRAClassifier.load_adapter(
             root, config=l_cfg, device=device
