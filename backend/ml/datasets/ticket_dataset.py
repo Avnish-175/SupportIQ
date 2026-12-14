@@ -1,3 +1,4 @@
+from dataclasses import fields
 from functools import partial
 from typing import Any
 
@@ -22,7 +23,7 @@ class TicketClassificationDataset(Dataset[dict[str, Any]]):
     ) -> None:
         if max_length < 1:
             raise ValueError("max_length must be >= 1.")
-        if not hasattr(UnifiedTicketRecord, label_field):
+        if label_field not in {field.name for field in fields(UnifiedTicketRecord)}:
             raise ValueError(f"Unsupported label field: {label_field!r}.")
         if label_encoder.num_classes == 0:
             raise ValueError("label_encoder must contain at least one class.")
