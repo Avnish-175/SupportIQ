@@ -14,6 +14,7 @@ export default function ModelsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [actionModelId, setActionModelId] = useState("");
 
   const [modelName, setModelName] = useState("");
   const [architecture, setArchitecture] = useState("distilbert_lora");
@@ -46,9 +47,7 @@ export default function ModelsPage() {
     return (
       <section className="card">
         <h1>Model Management</h1>
-        <p>
-          Please <Link to="/organizations">select an organization</Link> first.
-        </p>
+        <p>Please <Link to="/organizations">select an organization</Link> first.</p>
       </section>
     );
   }
@@ -64,7 +63,7 @@ export default function ModelsPage() {
 
   const handleRegister = async (event) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || actionModelId) return;
     setError("");
     setSubmitting(true);
     try {
@@ -87,26 +86,35 @@ export default function ModelsPage() {
   };
 
   const handleActivate = async (model) => {
+    if (actionModelId || submitting) return;
     const confirmed = window.confirm(
-      `Activate ${model.model_name} (${model.version}) for ${model.label_field}?`
+      `Activate ${model.model_name} (${model.version}) for ${model.label_field}? The currently active model for this task will be replaced.`
     );
     if (!confirmed) return;
     setError("");
+    setActionModelId(model.id);
     try {
       await activateModelVersion(selectedOrganization.id, model.id);
       await loadModels();
     } catch (err) {
       setError(err.message || "Failed to activate model version.");
+    } finally {
+      setActionModelId("");
     }
   };
 
   const handleDeactivate = async (model) => {
+    if (actionModelId || submitting) return;
+    if (!window.confirm(`Deactivate ${model.model_name} (${model.version})?`)) return;
     setError("");
+    setActionModelId(model.id);
     try {
       await deactivateModelVersion(selectedOrganization.id, model.id);
       await loadModels();
     } catch (err) {
       setError(err.message || "Failed to deactivate model version.");
+    } finally {
+      setActionModelId("");
     }
   };
 
@@ -114,40 +122,40 @@ export default function ModelsPage() {
     <div style={{ display: "grid", gap: "1.5rem" }}>
       <section className="card">
         <h1>AI Model Management</h1>
-        {error && <div className="error-banner">{error}</div>}
+        {error && <div className="error-banner" role="alert">{error}</div>}
         {loading ? (
           <p>Loading model versions...</p>
         ) : models.length === 0 ? (
-          <p style={{ color: "var(--color-text-muted)" }}>
-            No model versions registered yet.
-          </p>
+          <p style={{ color: "var(--color-text-muted)" }}>No model versions registered yet.</p>
         ) : (
           <div className="org-list">
-            {models.map((m) => (
-              <div key={m.id} className="org-item">
+            {models.map((model) => (
+              <div key={model.id} className="org-item">
                 <div>
-                  <strong>{m.model_name}</strong> ({m.architecture}) — v{m.version}
+                  <strong>{model.model_name}</strong> ({model.architecture}) — v{model.version}
                   <div style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-                    Task: {m.label_field} · Status:{" "}
-                    <strong>{m.is_active ? "Active" : "Inactive"}</strong> · Created:{" "}
-                    {new Date(m.created_at).toLocaleString()}
+                    Task: {model.label_field} · Status:{" "}
+                    <strong>{model.is_active ? "Active" : "Inactive"}</strong> · Created:{" "}
+                    {new Date(model.created_at).toLocaleString()}
                   </div>
                 </div>
-                {m.is_active ? (
+                {model.is_active ? (
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    onClick={() => handleDeactivate(m)}
+                    onClick={() => handleDeactivate(model)}
+                    disabled={Boolean(actionModelId) || submitting}
                   >
-                    Deactivate
+                    {actionModelId === model.id ? "Updating..." : "Deactivate"}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => handleActivate(m)}
+                    onClick={() => handleActivate(model)}
+                    disabled={Boolean(actionModelId) || submitting}
                   >
-                    Activate
+                    {actionModelId === model.id ? "Activating..." : "Activate"}
                   </button>
                 )}
               </div>
@@ -161,22 +169,13 @@ export default function ModelsPage() {
         <form onSubmit={handleRegister}>
           <div className="form-group">
             <label htmlFor="mv-name">Model Name</label>
-            <input
-              id="mv-name"
-              type="text"
-              required
-              value={modelName}
-              onChange={(e) => setModelName(e.target.value)}
-              placeholder="supportiq-distilbert-lora"
-            />
+            <input id="mv-name" type="text" required minLength={2} maxLength={120}
+              value={modelName} onChange={(e) => setModelName(e.target.value)}
+              placeholder="supportiq-distilbert-lora" />
           </div>
           <div className="form-group">
             <label htmlFor="mv-arch">Architecture</label>
-            <select
-              id="mv-arch"
-              value={architecture}
-              onChange={(e) => setArchitecture(e.target.value)}
-            >
+            <select id="mv-arch" value={architecture} onChange={(e) => setArchitecture(e.target.value)}>
               <option value="baseline">baseline</option>
               <option value="custom_transformer">custom_transformer</option>
               <option value="distilbert">distilbert</option>
@@ -185,37 +184,22 @@ export default function ModelsPage() {
           </div>
           <div className="form-group">
             <label htmlFor="mv-version">Version</label>
-            <input
-              id="mv-version"
-              type="text"
-              required
-              value={version}
-              onChange={(e) => setVersion(e.target.value)}
-              placeholder="1.0.0"
-            />
+            <input id="mv-version" type="text" required maxLength={64}
+              value={version} onChange={(e) => setVersion(e.target.value)} placeholder="1.0.0" />
           </div>
           <div className="form-group">
             <label htmlFor="mv-subpath">Artifact Subdirectory</label>
-            <input
-              id="mv-subpath"
-              type="text"
-              required
-              value={artifactSubpath}
-              onChange={(e) => setArtifactSubpath(e.target.value)}
-              placeholder="distilbert_lora"
-            />
+            <input id="mv-subpath" type="text" required maxLength={255}
+              value={artifactSubpath} onChange={(e) => setArtifactSubpath(e.target.value)}
+              placeholder="distilbert_lora" />
+            <small>Relative to the server's configured model artifact directory.</small>
           </div>
           <div className="form-group">
             <label htmlFor="mv-task">Prediction Task</label>
-            <input
-              id="mv-task"
-              type="text"
-              required
-              value={labelField}
-              onChange={(e) => setLabelField(e.target.value)}
-            />
+            <input id="mv-task" type="text" required minLength={2} maxLength={64}
+              value={labelField} onChange={(e) => setLabelField(e.target.value)} />
           </div>
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
+          <button type="submit" className="btn btn-primary" disabled={submitting || Boolean(actionModelId)}>
             {submitting ? "Registering..." : "Register Model"}
           </button>
         </form>
