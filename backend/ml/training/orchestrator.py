@@ -169,6 +169,7 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
         arch_dir = run_dir / arch
         model: torch.nn.Module | None = None
         try:
+            print(f"[SupportIQ] Starting {arch} ({len(results) + 1}/{len(config.architectures)})")
             # Reset RNGs for each architecture so initialization and shuffled
             # training batches start from the same reproducible seed.
             set_seed(config.seed)

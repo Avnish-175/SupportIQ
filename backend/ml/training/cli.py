@@ -33,6 +33,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--label-field",
         default="intent_label",
+        choices=["intent_label", "department_label"],
         help="Target label field (default: intent_label).",
     )
     parser.add_argument("--batch-size-custom", type=int, default=8)
@@ -104,8 +105,18 @@ def main(argv: list[str] | None = None) -> None:
 
     report = run_controlled_training(config)
     print(f"=== Run {config.run_id} finished ===")
+    failed = [
+        arch for arch, entry in report["results"].items()
+        if entry.get("status") != "completed"
+    ]
     for arch, entry in report["results"].items():
         print(f" - {arch}: {entry.get('status')}")
+    print(f"JSON report: {output_dir / 'comparison_report.json'}")
+    print(f"Markdown report: {output_dir / 'comparison_report.md'}")
+    if failed:
+        print(f"Training run incomplete. Failed architectures: {', '.join(failed)}")
+        raise SystemExit(1)
+    print("All requested architectures completed successfully.")
 
 
 if __name__ == "__main__":

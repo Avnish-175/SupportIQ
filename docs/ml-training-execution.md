@@ -32,3 +32,18 @@ All outputs are written to `ml/checkpoints/runs/<run_id>/`:
 
 - `status: "completed"`: Training, early stopping, and held-out test evaluation succeeded.
 - `status: "failed"` (`error_type: "cuda_oom"` or other): That architecture failed without corrupting earlier completed architectures. Reduce `--batch-size-hf` or use `--device cpu` if needed.
+
+
+## 5. Progress, Exit Codes, and Recovery
+
+- The launcher prints the selected configuration, an architecture-start message, and a completion/failure message for each architecture.
+- A run exits with code `0` only when every requested architecture completes. If one or more architectures fail, the launcher writes the comparison reports, prints the failed architecture names, and exits with code `1`.
+- A failed architecture may leave partial files in its run directory. Never reuse or manually overwrite that run ID; run IDs are immutable.
+- To retry only a failed architecture, start a new run with a new run ID and the same sources, label field, seed, maximum length, and relevant batch/epoch settings. For example:
+
+```bash
+python -m ml.training.cli --run-id benchmark-v1-distilbert-retry --architectures distilbert --sources banking77 bitext --label-field intent_label --seed 42 --max-length 128 --device auto
+```
+
+- Individual retry reports are separate from the original multi-model report. Compare them only when their data and model settings match.
+- The run directory preserves completed architecture artifacts even if a later architecture fails. The launcher does not automatically resume a partially completed run.
