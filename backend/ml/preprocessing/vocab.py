@@ -41,8 +41,8 @@ class Vocabulary:
             else dict(token_to_idx)
         )
         _validate_index_mapping(mapping, name="Vocabulary")
-        if self.PAD_TOKEN not in mapping or self.UNK_TOKEN not in mapping:
-            raise ValueError("Vocabulary must contain <PAD> and <UNK> tokens.")
+        if mapping.get(self.PAD_TOKEN) != 0 or mapping.get(self.UNK_TOKEN) != 1:
+            raise ValueError("Vocabulary must reserve <PAD> = 0 and <UNK> = 1.")
         self.token_to_idx: dict[str, int] = mapping
         self.idx_to_token: dict[int, str] = {
             idx: tok for tok, idx in self.token_to_idx.items()
