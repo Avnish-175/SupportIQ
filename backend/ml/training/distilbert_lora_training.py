@@ -12,7 +12,7 @@ from torch.optim import AdamW
 from ml.datasets.distilbert_dataset import build_distilbert_dataloaders
 from ml.datasets.pipeline import prepare_ticket_datasets
 from ml.datasets.splitter import DatasetSplits
-from ml.evaluation.metrics import evaluate_model_metrics
+from ml.evaluation.metrics import evaluate_model_metrics, measure_inference_latency
 from ml.models.distilbert_lora import (
     DistilBERTLoRAConfig,
     SupportIQDistilBERTLoRAClassifier,
@@ -228,6 +228,7 @@ def train_and_evaluate_distilbert_lora(
     load_checkpoint(
         best_ckpt_path, model=model, device_preference=config.device_preference
     )
+    inference_latency = measure_inference_latency(model, loaders.val_loader, device)
     test_metrics = evaluate_model_metrics(
         model=model,
         dataloader=loaders.test_loader,
@@ -248,6 +249,7 @@ def train_and_evaluate_distilbert_lora(
         "best_val_macro_f1": best_val_macro_f1,
         "duration_seconds": duration_seconds,
         "parameter_stats": param_stats,
+        "inference_latency": inference_latency,
         "test_metrics": test_summary,
     }
 
