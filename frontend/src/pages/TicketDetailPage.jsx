@@ -138,7 +138,7 @@ export default function TicketDetailPage() {
     try {
       await createTicketMessage(selectedOrganization.id, ticket.id, {
         body: replyBody,
-        message_type: isStaff && isInternalNote ? "INTERNAL_NOTE" : undefined,
+        message_type: isStaff && (isInternalNote || isClosed) ? "INTERNAL_NOTE" : undefined,
       });
       setReplyBody("");
       setIsInternalNote(false);
@@ -286,33 +286,33 @@ export default function TicketDetailPage() {
 
         {(canSendOrdinaryReply || isStaff) && (
           <form onSubmit={handleSendMessage} style={{ marginTop: "1.25rem" }}>
-          <div className="form-group">
-            <label htmlFor="reply-body">
+            <div className="form-group">
+              <label htmlFor="reply-body">
               {isStaff && (isInternalNote || isClosed) ? "Internal Note" : "Reply"}
-            </label>
-            <textarea
-              id="reply-body"
-              rows={3}
-              required
-              value={replyBody}
-              onChange={(e) => setReplyBody(e.target.value)}
-              placeholder="Write your message..."
-            />
-          </div>
-          {isStaff && (
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
-              <input
-                type="checkbox"
-                checked={isInternalNote || isClosed}
-                disabled={isClosed}
-                onChange={(e) => setIsInternalNote(e.target.checked)}
+              </label>
+              <textarea
+                id="reply-body"
+                rows={3}
+                required
+                value={replyBody}
+                onChange={(e) => setReplyBody(e.target.value)}
+                placeholder="Write your message..."
               />
-              Internal Note (hidden from customer)
-            </label>
-          )}
-          <button type="submit" className="btn btn-primary">
-            Send
-          </button>
+            </div>
+            {isStaff && (
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                <input
+                  type="checkbox"
+                  checked={isInternalNote || isClosed}
+                  disabled={isClosed}
+                  onChange={(e) => setIsInternalNote(e.target.checked)}
+                />
+                Internal Note (hidden from customer)
+              </label>
+            )}
+            <button type="submit" className="btn btn-primary">
+              Send
+            </button>
           </form>
         )}
         {customerMustReopen && (
