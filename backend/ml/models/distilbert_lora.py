@@ -21,6 +21,7 @@ class DistilBERTLoRAConfig:
     lora_dropout: float = 0.1
     bias: str = "none"
     target_modules: tuple[str, ...] = ("q_lin", "k_lin", "v_lin", "out_lin")
+    local_files_only: bool = False
 
     def __post_init__(self) -> None:
         if type(self.num_classes) is not int or self.num_classes < 2:
@@ -54,9 +55,9 @@ class SupportIQDistilBERTLoRAClassifier(nn.Module):
     def __init__(self, config: DistilBERTLoRAConfig) -> None:
         super().__init__()
         self.config = config
-        hf_config = AutoConfig.from_pretrained(config.pretrained_model_name)
+        hf_config = AutoConfig.from_pretrained(config.pretrained_model_name, local_files_only=config.local_files_only)
         base_encoder = AutoModel.from_pretrained(
-            config.pretrained_model_name, config=hf_config
+            config.pretrained_model_name, config=hf_config, local_files_only=config.local_files_only
         )
 
         lora_cfg = LoraConfig(
@@ -136,9 +137,9 @@ class SupportIQDistilBERTLoRAClassifier(nn.Module):
         nn.Module.__init__(instance)
         instance.config = config
 
-        hf_config = AutoConfig.from_pretrained(config.pretrained_model_name)
+        hf_config = AutoConfig.from_pretrained(config.pretrained_model_name, local_files_only=config.local_files_only)
         base_encoder = AutoModel.from_pretrained(
-            config.pretrained_model_name, config=hf_config
+            config.pretrained_model_name, config=hf_config, local_files_only=config.local_files_only
         )
         instance.encoder = PeftModel.from_pretrained(base_encoder, target / "adapter")
         hidden_size = int(hf_config.hidden_size)
