@@ -9,9 +9,10 @@ sqlalchemy>=2.0.35,<3.0.0
 alembic>=1.14.0,<2.0.0
 psycopg[binary]>=3.2.0,<4.0.0
 
-# Security & Auth Foundation
+# Security & Auth
 pyjwt>=2.9.0,<3.0.0
-passlib[bcrypt]>=1.7.4,<2.0.0
+passlib==1.7.4
+bcrypt>=4.0.1,<4.1.0
 
 # ML / Deep Learning (install with CUDA or CPU PyTorch as needed)
 torch>=2.4.0
