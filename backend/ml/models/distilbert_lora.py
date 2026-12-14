@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,19 +22,37 @@ class DistilBERTLoRAConfig:
     bias: str = "none"
     target_modules: tuple[str, ...] = ("q_lin", "k_lin", "v_lin", "out_lin")
 
+    def __post_init__(self) -> None:
+        if type(self.num_classes) is not int or self.num_classes < 2:
+            raise ValueError("num_classes must be an integer >= 2.")
+        if not isinstance(self.pretrained_model_name, str) or not self.pretrained_model_name.strip():
+            raise ValueError("pretrained_model_name must be a non-empty string.")
+        if type(self.max_length) is not int or self.max_length < 1:
+            raise ValueError("max_length must be a positive integer.")
+        if not math.isfinite(self.dropout) or not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be finite and in [0, 1).")
+        if type(self.r) is not int or self.r < 1:
+            raise ValueError("LoRA rank r must be a positive integer.")
+        if type(self.lora_alpha) is not int or self.lora_alpha < 1:
+            raise ValueError("lora_alpha must be a positive integer.")
+        if not math.isfinite(self.lora_dropout) or not 0.0 <= self.lora_dropout < 1.0:
+            raise ValueError("lora_dropout must be finite and in [0, 1).")
+        if self.bias not in {"none", "all", "lora_only"}:
+            raise ValueError("bias must be one of: none, all, lora_only.")
+        allowed_targets = {"q_lin", "k_lin", "v_lin", "out_lin"}
+        if (
+            not self.target_modules
+            or len(set(self.target_modules)) != len(self.target_modules)
+            or not set(self.target_modules).issubset(allowed_targets)
+        ):
+            raise ValueError("target_modules must be unique supported DistilBERT attention projections.")
+
 
 class SupportIQDistilBERTLoRAClassifier(nn.Module):
     """Parameter-efficient LoRA DistilBERT classifier for SupportIQ."""
 
     def __init__(self, config: DistilBERTLoRAConfig) -> None:
         super().__init__()
-        if config.num_classes < 2:
-            raise ValueError("num_classes must be >= 2.")
-        if config.r < 1:
-            raise ValueError("LoRA rank r must be >= 1.")
-        if not config.target_modules:
-            raise ValueError("target_modules must be non-empty.")
-
         self.config = config
         hf_config = AutoConfig.from_pretrained(config.pretrained_model_name)
         base_encoder = AutoModel.from_pretrained(
@@ -62,10 +81,21 @@ class SupportIQDistilBERTLoRAClassifier(nn.Module):
         attention_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return classification logits of shape (B, num_classes)."""
-        if input_ids.ndim != 2:
-            raise ValueError(
-                f"input_ids must be 2D (B, L), got shape {tuple(input_ids.shape)}."
-            )
+        if (
+            input_ids.ndim != 2
+            or input_ids.size(0) == 0
+            or input_ids.size(1) == 0
+        ):
+            raise ValueError("input_ids must have non-empty shape (batch, sequence_length).")
+        if input_ids.dtype not in (torch.int32, torch.int64):
+            raise ValueError("input_ids must contain integer token IDs.")
+        if attention_mask is not None:
+            if attention_mask.shape != input_ids.shape:
+                raise ValueError("attention_mask must have the same shape as input_ids.")
+            if attention_mask.device != input_ids.device:
+                raise ValueError("attention_mask and input_ids must be on the same device.")
+            if not torch.all((attention_mask == 0) | (attention_mask == 1)):
+                raise ValueError("attention_mask must contain only 0 and 1.")
         if input_ids.size(1) > self.config.max_length:
             raise ValueError(
                 f"Sequence length {input_ids.size(1)} exceeds max_length {self.config.max_length}."
