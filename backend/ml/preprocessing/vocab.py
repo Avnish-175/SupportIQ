@@ -9,7 +9,23 @@ TOKEN_RE = re.compile(r"\w+|[^\w\s]")
 
 def whitespace_punctuation_tokenize(text: str) -> list[str]:
     """Simple deterministic word-and-punctuation tokenizer for Phase 5."""
+    if not isinstance(text, str):
+        raise TypeError("text must be a string.")
     return TOKEN_RE.findall(text.lower())
+
+
+def _validate_index_mapping(mapping: dict[str, int], *, name: str) -> None:
+    if not mapping:
+        raise ValueError(f"{name} cannot be empty.")
+    if any(not isinstance(label, str) or not label for label in mapping):
+        raise ValueError(f"{name} keys must be non-empty strings.")
+    indices = list(mapping.values())
+    if any(type(index) is not int or index < 0 for index in indices):
+        raise ValueError(f"{name} indices must be non-negative integers.")
+    if len(set(indices)) != len(indices):
+        raise ValueError(f"{name} indices must be unique.")
+    if set(indices) != set(range(len(indices))):
+        raise ValueError(f"{name} indices must be contiguous starting at zero.")
 
 
 class Vocabulary:
@@ -19,13 +35,15 @@ class Vocabulary:
     UNK_TOKEN = "<UNK>"
 
     def __init__(self, token_to_idx: dict[str, int] | None = None) -> None:
-        if token_to_idx is None:
-            self.token_to_idx: dict[str, int] = {
-                self.PAD_TOKEN: 0,
-                self.UNK_TOKEN: 1,
-            }
-        else:
-            self.token_to_idx = dict(token_to_idx)
+        mapping = (
+            {self.PAD_TOKEN: 0, self.UNK_TOKEN: 1}
+            if token_to_idx is None
+            else dict(token_to_idx)
+        )
+        _validate_index_mapping(mapping, name="Vocabulary")
+        if self.PAD_TOKEN not in mapping or self.UNK_TOKEN not in mapping:
+            raise ValueError("Vocabulary must contain <PAD> and <UNK> tokens.")
+        self.token_to_idx: dict[str, int] = mapping
         self.idx_to_token: dict[int, str] = {
             idx: tok for tok, idx in self.token_to_idx.items()
         }
@@ -50,6 +68,11 @@ class Vocabulary:
         max_size: int | None = None,
     ) -> "Vocabulary":
         """Build vocabulary from training texts only (never include test texts)."""
+        if min_freq < 1:
+            raise ValueError("min_freq must be >= 1.")
+        if max_size is not None and max_size < 2:
+            raise ValueError("max_size must be >= 2 to include <PAD> and <UNK>.")
+
         counts: Counter[str] = Counter()
         for text in texts:
             counts.update(whitespace_punctuation_tokenize(text))
@@ -68,7 +91,7 @@ class Vocabulary:
         return vocab
 
     def encode(self, text: str, max_length: int = 128) -> list[int]:
-        """Convert text to truncated token IDs (at least 1 token if non-empty)."""
+        """Convert text to truncated token IDs; empty text remains an empty sequence."""
         if max_length < 1:
             raise ValueError("max_length must be >= 1.")
         tokens = whitespace_punctuation_tokenize(text)[:max_length]
@@ -93,6 +116,8 @@ class Vocabulary:
     @classmethod
     def load(cls, path: str | Path) -> "Vocabulary":
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Vocabulary file must contain a JSON object.")
         return cls(token_to_idx=data)
 
 
@@ -100,7 +125,10 @@ class LabelEncoder:
     """Deterministic string-to-integer label encoder for classification targets."""
 
     def __init__(self, label_to_idx: dict[str, int] | None = None) -> None:
-        self.label_to_idx: dict[str, int] = dict(label_to_idx or {})
+        mapping = dict(label_to_idx or {})
+        if mapping:
+            _validate_index_mapping(mapping, name="LabelEncoder")
+        self.label_to_idx: dict[str, int] = mapping
         self.idx_to_label: dict[int, str] = {
             idx: lbl for lbl, idx in self.label_to_idx.items()
         }
@@ -111,7 +139,12 @@ class LabelEncoder:
 
     @classmethod
     def fit(cls, labels: Iterable[str]) -> "LabelEncoder":
-        unique_sorted = sorted(set(labels))
+        normalized = list(labels)
+        if any(not isinstance(label, str) or not label for label in normalized):
+            raise ValueError("Labels must be non-empty strings; filter missing labels first.")
+        unique_sorted = sorted(set(normalized))
+        if not unique_sorted:
+            raise ValueError("Cannot fit LabelEncoder without at least one label.")
         return cls({label: idx for idx, label in enumerate(unique_sorted)})
 
     def encode(self, label: str) -> int:
