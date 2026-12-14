@@ -166,6 +166,7 @@ def train_and_evaluate_distilbert_lora(
     history: list[dict[str, Any]] = []
 
     for epoch in range(1, config.num_epochs + 1):
+        print(f"[DistilBERT-LoRA] Epoch {epoch}/{config.num_epochs} started", flush=True)
         train_metrics = _train_distilbert_epoch(
             model=model,
             dataloader=loaders.train_loader,
@@ -183,6 +184,13 @@ def train_and_evaluate_distilbert_lora(
             device=device,
             num_classes=label_encoder.num_classes,
             label_names=label_names,
+        )
+
+        print(
+            f"[DistilBERT-LoRA] Epoch {epoch} complete | "
+            f"train_loss={train_metrics.loss:.4f} | "
+            f"val_macro_f1={val_metrics.macro_f1:.4f}",
+            flush=True,
         )
 
         history.append(
