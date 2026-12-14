@@ -25,7 +25,7 @@ class ModelVersionRegisterRequest(BaseModel):
 
 
 class ModelVersionResponse(BaseModel):
-    """Public model version response (never exposes local filesystem paths)."""
+    """Public model version response (never exposes paths or internal user IDs)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -36,4 +36,3 @@ class ModelVersionResponse(BaseModel):
     label_field: str
     is_active: bool
     created_at: datetime
-    created_by: uuid.UUID
