@@ -1,10 +1,16 @@
 from dataclasses import dataclass
+import math
 
 import torch
 import torch.nn as nn
 
 from ml.models.attention import scaled_dot_product_attention
 from ml.models.embeddings import TokenEmbeddingWithPosition
+
+
+def _validate_dropout(dropout: float) -> None:
+    if not math.isfinite(dropout) or not 0.0 <= dropout < 1.0:
+        raise ValueError("dropout must be a finite value in the range [0, 1).")
 
 
 @dataclass(frozen=True)
@@ -22,6 +28,29 @@ class TransformerConfig:
     dropout: float = 0.1
     learning_rate: float = 3e-4
 
+    def __post_init__(self) -> None:
+        positive_fields = {
+            "vocab_size": self.vocab_size,
+            "num_classes": self.num_classes,
+            "d_model": self.d_model,
+            "num_heads": self.num_heads,
+            "num_layers": self.num_layers,
+            "d_ff": self.d_ff,
+            "max_len": self.max_len,
+        }
+        for name, value in positive_fields.items():
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+        if self.num_classes < 2:
+            raise ValueError("num_classes must be at least 2 for classification.")
+        if self.d_model % self.num_heads != 0:
+            raise ValueError("d_model must be divisible by num_heads.")
+        if type(self.pad_token_id) is not int or not 0 <= self.pad_token_id < self.vocab_size:
+            raise ValueError("pad_token_id must be an index within the vocabulary.")
+        _validate_dropout(self.dropout)
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("learning_rate must be a finite positive value.")
+
 
 class MultiHeadSelfAttention(nn.Module):
     """Multi-Head Self-Attention implemented from scratch using scaled_dot_product_attention."""
@@ -30,10 +59,14 @@ class MultiHeadSelfAttention(nn.Module):
         self, d_model: int, num_heads: int, dropout: float = 0.1
     ) -> None:
         super().__init__()
+        if type(d_model) is not int or d_model <= 0:
+            raise ValueError("d_model must be a positive integer.")
+        if type(num_heads) is not int or num_heads <= 0:
+            raise ValueError("num_heads must be a positive integer.")
         if d_model % num_heads != 0:
-            raise ValueError(
-                f"d_model ({d_model}) must be divisible by num_heads ({num_heads})."
-            )
+            raise ValueError("d_model must be divisible by num_heads.")
+        _validate_dropout(dropout)
+
         self.d_model = d_model
         self.num_heads = num_heads
         self.d_k = d_model // num_heads
@@ -46,21 +79,33 @@ class MultiHeadSelfAttention(nn.Module):
 
     def _split_heads(self, x: torch.Tensor) -> torch.Tensor:
         batch_size, seq_len, _ = x.shape
-        return x.view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        return x.reshape(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
 
     def _combine_heads(self, x: torch.Tensor) -> torch.Tensor:
         batch_size, _, seq_len, _ = x.shape
-        return x.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_model)
+        return x.transpose(1, 2).contiguous().reshape(batch_size, seq_len, self.d_model)
 
     def forward(
         self, x: torch.Tensor, mask: torch.Tensor | None = None
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Compute multi-head self-attention for input (B, L, d_model)."""
+        if x.ndim != 3 or x.size(-1) != self.d_model:
+            raise ValueError(f"x must have shape (batch, sequence, {self.d_model}).")
+        if x.size(0) == 0 or x.size(1) == 0:
+            raise ValueError("Attention input batch and sequence dimensions must be non-empty.")
+        if mask is not None:
+            if mask.ndim != 2 or tuple(mask.shape) != tuple(x.shape[:2]):
+                raise ValueError("mask must have shape (batch, sequence_length).")
+            if mask.device != x.device:
+                raise ValueError("mask and attention input must be on the same device.")
+            if not torch.all((mask == 0) | (mask == 1)):
+                raise ValueError("mask must contain only 0 (padding) and 1 (valid) values.")
+
         q = self._split_heads(self.q_proj(x))  # (B, H, L, d_k)
         k = self._split_heads(self.k_proj(x))
         v = self._split_heads(self.v_proj(x))
 
-        expanded_mask = mask.unsqueeze(1) if mask is not None else None  # (B, 1, L)
+        expanded_mask = mask.unsqueeze(1) if mask is not None else None
         context, attn_weights = scaled_dot_product_attention(
             query=q,
             key=k,
@@ -79,6 +124,11 @@ class PositionWiseFeedForward(nn.Module):
         self, d_model: int, d_ff: int, dropout: float = 0.1
     ) -> None:
         super().__init__()
+        if type(d_model) is not int or d_model <= 0:
+            raise ValueError("d_model must be a positive integer.")
+        if type(d_ff) is not int or d_ff <= 0:
+            raise ValueError("d_ff must be a positive integer.")
+        _validate_dropout(dropout)
         self.linear1 = nn.Linear(d_model, d_ff)
         self.activation = nn.GELU()
         self.dropout = nn.Dropout(p=dropout)
@@ -128,6 +178,8 @@ class TransformerEncoder(nn.Module):
         dropout: float = 0.1,
     ) -> None:
         super().__init__()
+        if type(num_layers) is not int or num_layers <= 0:
+            raise ValueError("num_layers must be a positive integer.")
         self.layers = nn.ModuleList(
             [
                 TransformerEncoderLayer(
@@ -181,7 +233,8 @@ class SupportIQTransformerClassifier(nn.Module):
             elif isinstance(module, nn.Embedding):
                 nn.init.normal_(module.weight, mean=0.0, std=0.02)
                 if module.padding_idx is not None:
-                    module.weight.data[module.padding_idx].zero_()
+                    with torch.no_grad():
+                        module.weight[module.padding_idx].zero_()
 
     def forward(
         self,
@@ -189,6 +242,20 @@ class SupportIQTransformerClassifier(nn.Module):
         attention_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return classification logits of shape (B, num_classes)."""
+        if input_ids.ndim != 2 or input_ids.size(0) == 0 or input_ids.size(1) == 0:
+            raise ValueError("input_ids must have non-empty shape (batch, sequence_length).")
+        if input_ids.size(1) > self.config.max_len:
+            raise ValueError(
+                f"Input sequence length {input_ids.size(1)} exceeds max_len {self.config.max_len}."
+            )
+        if attention_mask is not None:
+            if attention_mask.ndim != 2 or tuple(attention_mask.shape) != tuple(input_ids.shape):
+                raise ValueError("attention_mask must have the same (batch, sequence) shape as input_ids.")
+            if attention_mask.device != input_ids.device:
+                raise ValueError("attention_mask and input_ids must be on the same device.")
+            if not torch.all((attention_mask == 0) | (attention_mask == 1)):
+                raise ValueError("attention_mask must contain only 0 (padding) and 1 (valid) values.")
+
         x = self.embedding(input_ids)  # (B, L, d_model)
         x = self.encoder(x, mask=attention_mask)  # (B, L, d_model)
 
