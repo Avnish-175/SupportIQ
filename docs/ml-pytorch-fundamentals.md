@@ -16,11 +16,11 @@ Standard batch dictionary from `create_ticket_dataloader`:
 
 - `Vocabulary` reserves `<PAD> = 0` and `<UNK> = 1`.
 - Build only from training records (`Vocabulary.build_from_texts(train_texts)`) to prevent test leakage.
-- `LabelEncoder` maps string labels (`intent_label` or `department_label`) to contiguous integer IDs.
+- `LabelEncoder` maps string labels (`intent_label` or `department_label`) to contiguous integer IDs. Both mapping classes validate unique, contiguous, non-negative indices when loaded or constructed.
 
 ## 3. Dataset & DataLoader (`ml/datasets/ticket_dataset.py`)
 
-`TicketClassificationDataset` wraps `list[UnifiedTicketRecord]`, filtering out records where the target label is `None` (never fabricating missing `urgency_label` or `sentiment_label`).
+`TicketClassificationDataset` wraps `list[UnifiedTicketRecord]`, validates the requested target field, and filters out records where that target is `None` (never fabricating missing `urgency_label` or `sentiment_label`). Empty datasets are rejected when constructing a DataLoader, rather than failing later inside PyTorch's random sampler. The collate function is a top-level function partially applied with the padding ID, so it remains picklable with Windows multiprocessing workers.
 
 ```python
 from ml.datasets import TicketClassificationDataset, create_ticket_dataloader
@@ -48,7 +48,7 @@ $$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)
 ## 6. Foundational Classifier & Training (`ml/models/classifier.py`, `ml/training/trainer.py`)
 
 - `BaselineAttentionClassifier` combines `TokenEmbeddingWithPosition`, single-head `ScaledDotProductAttention`, residual `LayerNorm`, masked mean pooling, `Dropout`, and a linear classification head.
-- `train_one_epoch` and `evaluate_epoch` handle device placement (`get_device("auto")`), gradient clipping (`max_grad_norm=1.0`), `torch.no_grad()` evaluation, and checkpoint persistence (`save_checkpoint`, `load_checkpoint`).
+- `train_one_epoch` and `evaluate_epoch` move both the model and criterion to the requested device, transfer batches non-blockingly, apply gradient clipping (`max_grad_norm=1.0`), and use `torch.no_grad()` for evaluation. Checkpoint persistence is provided by `save_checkpoint` and `load_checkpoint`; loading uses `weights_only=True` and maps tensors to the selected device.
 
 ## 7. Preparing for Phase 6 (Custom Transformer)
 
