@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from typing import Any
 
 import torch
 import torch.nn as nn
@@ -33,6 +32,8 @@ def compute_accuracy(logits: torch.Tensor, labels: torch.Tensor) -> float:
     """Compute top-1 classification accuracy from logits (B, C) and labels (B,)."""
     if labels.numel() == 0:
         return 0.0
+    if logits.ndim != 2 or labels.ndim != 1 or logits.size(0) != labels.size(0):
+        raise ValueError("logits must be (batch, classes) and labels must be (batch,).")
     preds = logits.argmax(dim=-1)
     correct = (preds == labels).sum().item()
     return float(correct) / float(labels.numel())
@@ -45,36 +46,55 @@ def compute_classification_metrics(
     label_names: list[str] | None = None,
 ) -> ClassificationMetrics:
     """Compute accuracy, precision, recall, macro/weighted F1, and confusion matrix."""
+    if type(num_classes) is not int or num_classes < 1:
+        raise ValueError("num_classes must be a positive integer.")
+    if len(preds) != len(targets):
+        raise ValueError("preds and targets must contain the same number of items.")
+    if any(type(value) is not int or not 0 <= value < num_classes for value in preds):
+        raise ValueError("Every prediction must be an integer in [0, num_classes).")
+    if any(type(value) is not int or not 0 <= value < num_classes for value in targets):
+        raise ValueError("Every target must be an integer in [0, num_classes).")
+    if label_names is not None and len(label_names) != num_classes:
+        raise ValueError("label_names length must equal num_classes.")
+
     matrix = [[0 for _ in range(num_classes)] for _ in range(num_classes)]
-    for t, p in zip(targets, preds):
-        if 0 <= t < num_classes and 0 <= p < num_classes:
-            matrix[t][p] += 1
+    for target, prediction in zip(targets, preds):
+        matrix[target][prediction] += 1
 
     total = len(targets)
-    correct = sum(matrix[i][i] for i in range(num_classes))
-    accuracy = float(correct) / float(total) if total > 0 else 0.0
+    correct = sum(matrix[index][index] for index in range(num_classes))
+    accuracy = float(correct) / float(total) if total else 0.0
 
     per_class: dict[str, dict[str, float]] = {}
     precisions: list[float] = []
     recalls: list[float] = []
-    f1s: list[float] = []
+    f1_scores: list[float] = []
     supports: list[int] = []
 
-    for c in range(num_classes):
-        tp = matrix[c][c]
-        fp = sum(matrix[r][c] for r in range(num_classes) if r != c)
-        fn = sum(matrix[c][col] for col in range(num_classes) if col != c)
-        support = tp + fn
-
-        precision = float(tp) / float(tp + fp) if (tp + fp) > 0 else 0.0
-        recall = float(tp) / float(tp + fn) if (tp + fn) > 0 else 0.0
+    for class_index in range(num_classes):
+        true_positive = matrix[class_index][class_index]
+        false_positive = sum(
+            matrix[row][class_index]
+            for row in range(num_classes) if row != class_index
+        )
+        false_negative = sum(
+            matrix[class_index][column]
+            for column in range(num_classes) if column != class_index
+        )
+        support = true_positive + false_negative
+        precision = (
+            float(true_positive) / float(true_positive + false_positive)
+            if true_positive + false_positive else 0.0
+        )
+        recall = (
+            float(true_positive) / float(true_positive + false_negative)
+            if true_positive + false_negative else 0.0
+        )
         f1 = (
             2.0 * precision * recall / (precision + recall)
-            if (precision + recall) > 0
-            else 0.0
+            if precision + recall else 0.0
         )
-
-        name = label_names[c] if label_names and c < len(label_names) else str(c)
+        name = label_names[class_index] if label_names is not None else str(class_index)
         per_class[name] = {
             "precision": precision,
             "recall": recall,
@@ -83,14 +103,15 @@ def compute_classification_metrics(
         }
         precisions.append(precision)
         recalls.append(recall)
-        f1s.append(f1)
+        f1_scores.append(f1)
         supports.append(support)
 
-    macro_precision = sum(precisions) / float(num_classes) if num_classes > 0 else 0.0
-    macro_recall = sum(recalls) / float(num_classes) if num_classes > 0 else 0.0
-    macro_f1 = sum(f1s) / float(num_classes) if num_classes > 0 else 0.0
+    macro_precision = sum(precisions) / num_classes
+    macro_recall = sum(recalls) / num_classes
+    macro_f1 = sum(f1_scores) / num_classes
     weighted_f1 = (
-        sum(f * s for f, s in zip(f1s, supports)) / float(total) if total > 0 else 0.0
+        sum(score * support for score, support in zip(f1_scores, supports)) / total
+        if total else 0.0
     )
 
     return ClassificationMetrics(
@@ -114,6 +135,7 @@ def evaluate_model_metrics(
     label_names: list[str] | None = None,
 ) -> ClassificationMetrics:
     """Run inference on a DataLoader and compute full classification metrics."""
+    model.to(device)
     model.eval()
     all_preds: list[int] = []
     all_targets: list[int] = []
@@ -122,10 +144,9 @@ def evaluate_model_metrics(
         input_ids = batch["input_ids"].to(device)
         attention_mask = batch["attention_mask"].to(device)
         labels = batch["labels"].to(device)
-
         logits = model(input_ids=input_ids, attention_mask=attention_mask)
-        preds = logits.argmax(dim=-1)
-        all_preds.extend(preds.cpu().tolist())
+        predictions = logits.argmax(dim=-1)
+        all_preds.extend(predictions.cpu().tolist())
         all_targets.extend(labels.cpu().tolist())
 
     return compute_classification_metrics(

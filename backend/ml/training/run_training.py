@@ -1,4 +1,5 @@
 import json
+import math
 import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -12,11 +13,7 @@ from ml.datasets.pipeline import PreparedDataPipeline, prepare_ticket_datasets
 from ml.evaluation.metrics import ClassificationMetrics, evaluate_model_metrics
 from ml.models.classifier import BaselineAttentionClassifier
 from ml.models.transformer import SupportIQTransformerClassifier, TransformerConfig
-from ml.training.trainer import (
-    load_checkpoint,
-    save_checkpoint,
-    train_one_epoch,
-)
+from ml.training.trainer import load_checkpoint, save_checkpoint, train_one_epoch
 from ml.utils.tensors import get_device
 
 
@@ -42,9 +39,33 @@ class TrainingRunConfig:
     device_preference: str = "auto"
     artifact_dir: str = "ml/checkpoints/transformer"
 
+    def __post_init__(self) -> None:
+        if not self.sources:
+            raise ValueError("At least one dataset source must be selected.")
+        if self.batch_size < 1 or self.max_length < 1:
+            raise ValueError("batch_size and max_length must be positive.")
+        if self.num_epochs < 1 or self.patience < 1:
+            raise ValueError("num_epochs and patience must be positive.")
+        if self.d_model < 1 or self.num_heads < 1 or self.num_layers < 1 or self.d_ff < 1:
+            raise ValueError("Transformer dimensions must be positive.")
+        if self.d_model % self.num_heads:
+            raise ValueError("d_model must be divisible by num_heads.")
+        if not math.isfinite(self.dropout) or not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be finite and in [0, 1).")
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("learning_rate must be finite and positive.")
+        if not math.isfinite(self.weight_decay) or self.weight_decay < 0:
+            raise ValueError("weight_decay must be finite and non-negative.")
+        if not math.isfinite(self.max_grad_norm) or self.max_grad_norm <= 0:
+            raise ValueError("max_grad_norm must be finite and positive.")
+        if type(self.seed) is not int:
+            raise ValueError("seed must be an integer.")
+
 
 def set_seed(seed: int) -> None:
     """Set random seeds for Python and PyTorch reproducibility."""
+    if type(seed) is not int:
+        raise ValueError("seed must be an integer.")
     random.seed(seed)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
@@ -71,10 +92,16 @@ def train_model_with_early_stopping(
     output_dir: Path,
 ) -> dict[str, Any]:
     """Train a model, select best checkpoint by val macro_f1, and evaluate on test."""
+    if len(pipeline.train_loader.dataset) == 0:
+        raise ValueError("Training dataset is empty.")
+    if len(pipeline.val_loader.dataset) == 0:
+        raise ValueError("Validation dataset is empty.")
+    if len(pipeline.test_loader.dataset) == 0:
+        raise ValueError("Test dataset is empty.")
+
     output_dir.mkdir(parents=True, exist_ok=True)
     device = get_device(config.device_preference)
     model = model.to(device)
-
     optimizer = AdamW(
         model.parameters(),
         lr=config.learning_rate,
@@ -83,10 +110,9 @@ def train_model_with_early_stopping(
     criterion = nn.CrossEntropyLoss()
 
     label_names = [
-        pipeline.label_encoder.decode(i)
-        for i in range(pipeline.label_encoder.num_classes)
+        pipeline.label_encoder.decode(index)
+        for index in range(pipeline.label_encoder.num_classes)
     ]
-
     best_val_macro_f1 = -1.0
     best_epoch = 0
     epochs_without_improvement = 0
@@ -109,16 +135,17 @@ def train_model_with_early_stopping(
             num_classes=pipeline.label_encoder.num_classes,
             label_names=label_names,
         )
+        if val_metrics.total_samples == 0:
+            raise ValueError("Validation evaluation produced no samples.")
 
-        epoch_record = {
+        history.append({
             "epoch": epoch,
             "train_loss": train_metrics.loss,
             "train_accuracy": train_metrics.accuracy,
             "val_accuracy": val_metrics.accuracy,
             "val_macro_f1": val_metrics.macro_f1,
             "val_weighted_f1": val_metrics.weighted_f1,
-        }
-        history.append(epoch_record)
+        })
 
         if val_metrics.macro_f1 > best_val_macro_f1:
             best_val_macro_f1 = val_metrics.macro_f1
@@ -136,7 +163,6 @@ def train_model_with_early_stopping(
             if epochs_without_improvement >= config.patience:
                 break
 
-    # Persist artifacts
     pipeline.vocab.save(output_dir / "vocab.json")
     pipeline.label_encoder.save(output_dir / "label_encoder.json")
     (output_dir / "config.json").write_text(
@@ -145,9 +171,13 @@ def train_model_with_early_stopping(
     (output_dir / "history.json").write_text(
         json.dumps(history, indent=2), encoding="utf-8"
     )
+    (output_dir / "dataset_report.json").write_text(
+        json.dumps(pipeline.report, indent=2), encoding="utf-8"
+    )
 
-    # Load best checkpoint for held-out test evaluation
-    load_checkpoint(best_ckpt_path, model=model, device_preference=config.device_preference)
+    load_checkpoint(
+        best_ckpt_path, model=model, device_preference=config.device_preference
+    )
     test_metrics = evaluate_model_metrics(
         model=model,
         dataloader=pipeline.test_loader,
@@ -155,11 +185,13 @@ def train_model_with_early_stopping(
         num_classes=pipeline.label_encoder.num_classes,
         label_names=label_names,
     )
+    if test_metrics.total_samples == 0:
+        raise ValueError("Test evaluation produced no samples.")
+
     test_summary = _metrics_to_dict(test_metrics)
     (output_dir / "test_metrics.json").write_text(
         json.dumps(test_summary, indent=2), encoding="utf-8"
     )
-
     return {
         "best_epoch": best_epoch,
         "best_val_macro_f1": best_val_macro_f1,
@@ -168,7 +200,7 @@ def train_model_with_early_stopping(
 
 
 def compare_baseline_vs_transformer(config: TrainingRunConfig) -> dict[str, Any]:
-    """Train and evaluate BaselineAttentionClassifier vs SupportIQTransformerClassifier."""
+    """Train and evaluate both architectures on exactly the same prepared splits."""
     set_seed(config.seed)
     pipeline = prepare_ticket_datasets(
         sources=config.sources,
@@ -177,7 +209,6 @@ def compare_baseline_vs_transformer(config: TrainingRunConfig) -> dict[str, Any]
         max_length=config.max_length,
         seed=config.seed,
     )
-
     base_dir = Path(config.artifact_dir)
     vocab_size = len(pipeline.vocab)
     num_classes = pipeline.label_encoder.num_classes
@@ -194,7 +225,7 @@ def compare_baseline_vs_transformer(config: TrainingRunConfig) -> dict[str, Any]
         baseline_model, pipeline, config, base_dir / "baseline"
     )
 
-    transformer_cfg = TransformerConfig(
+    transformer_config = TransformerConfig(
         vocab_size=vocab_size,
         num_classes=num_classes,
         d_model=config.d_model,
@@ -206,7 +237,7 @@ def compare_baseline_vs_transformer(config: TrainingRunConfig) -> dict[str, Any]
         dropout=config.dropout,
         learning_rate=config.learning_rate,
     )
-    transformer_model = SupportIQTransformerClassifier(transformer_cfg)
+    transformer_model = SupportIQTransformerClassifier(transformer_config)
     transformer_result = train_model_with_early_stopping(
         transformer_model, pipeline, config, base_dir / "custom_transformer"
     )
@@ -214,6 +245,7 @@ def compare_baseline_vs_transformer(config: TrainingRunConfig) -> dict[str, Any]
     comparison = {
         "sources": list(config.sources),
         "label_field": config.label_field,
+        "dataset_report": pipeline.report,
         "baseline": baseline_result,
         "custom_transformer": transformer_result,
     }
