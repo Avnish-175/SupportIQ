@@ -24,7 +24,7 @@
 
 ## 4. Hardware-Conscious Defaults (8 GB RAM / RTX 2050 4 GB VRAM)
 
-`TransformerConfig` defaults:
+`TransformerConfig` validates positive dimensions, at least two classes, head divisibility, an in-range padding ID, dropout in `[0, 1)`, and a finite positive learning rate. Model inputs are checked for non-empty `(B, L)` shape, maximum sequence length, matching attention-mask shape/device, and binary mask values. The encoder requires at least one layer.
 - `d_model = 128`, `num_heads = 4`, `num_layers = 2`, `d_ff = 256`
 - `max_len = 128`, `dropout = 0.1`, `learning_rate = 3e-4`
 - Recommended batch size: `4–8` via `create_ticket_dataloader`.
@@ -38,3 +38,11 @@
 ## 6. Training Integration
 
 Use `build_transformer_training_bundle(config)` (`backend/ml/training/transformer_setup.py`) with Phase 5's `train_one_epoch`, `evaluate_epoch`, `save_checkpoint`, and `load_checkpoint` (`backend/ml/training/trainer.py`). `BaselineAttentionClassifier` remains intact for future benchmarking.
+
+
+## 7. Configuration and Input Validation
+
+- Invalid dimensions, incompatible head counts, invalid padding IDs, invalid dropout values, and non-positive learning rates are rejected when creating `TransformerConfig`.
+- Attention masks must match the input batch/sequence dimensions, share the input device, and contain only binary values (1 = valid token, 0 = padding).
+- Empty batches/sequences and sequences longer than the configured positional-encoding limit are rejected with clear errors.
+- `build_transformer_training_bundle` validates non-negative finite weight decay and places the model and loss criterion on the selected device.
