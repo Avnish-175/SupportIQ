@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppException
 from app.models.department import Department
 from app.models.membership import Membership, MembershipRole
+from app.models.organization import Organization
 from app.models.ticket import Ticket, TicketPriority, TicketStatus
 from app.models.ticket_assignment import TicketAssignment
 from app.models.ticket_message import MessageType, TicketMessage
@@ -167,6 +168,20 @@ def create_ticket(
     payload: TicketCreateRequest,
 ) -> Ticket:
     """Create a new support ticket for a customer within an organization."""
+    # Serialize ticket-number allocation per organization. Locking the parent
+    # organization row makes MAX + 1 safe across concurrent ticket creations.
+    locked_org_id = db.scalar(
+        select(Organization.id)
+        .where(Organization.id == organization_id)
+        .with_for_update()
+    )
+    if locked_org_id is None:
+        raise AppException(
+            message="Organization not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="organization_not_found",
+        )
+
     if payload.department_id is not None:
         _validate_department(db, organization_id, payload.department_id)
 
@@ -281,24 +296,44 @@ def update_ticket(
             new_value={"priority": payload.priority.value},
         )
 
-    if payload.department_id is not None and payload.department_id != ticket.department_id:
-        _validate_department(db, organization_id, payload.department_id)
-        prev_dept = str(ticket.department_id) if ticket.department_id else None
-        ticket.department_id = payload.department_id
-        record_audit_log(
-            db,
-            organization_id=organization_id,
-            actor_id=actor.id,
-            ticket_id=ticket.id,
-            action="DEPARTMENT_CHANGED",
-            previous_value={"department_id": prev_dept},
-            new_value={"department_id": str(payload.department_id)},
-        )
+    if "department_id" in payload.model_fields_set:
+        new_department_id = payload.department_id
+        if new_department_id is not None:
+            _validate_department(db, organization_id, new_department_id)
+        if new_department_id != ticket.department_id:
+            prev_dept = str(ticket.department_id) if ticket.department_id else None
+            ticket.department_id = new_department_id
+            record_audit_log(
+                db,
+                organization_id=organization_id,
+                actor_id=actor.id,
+                ticket_id=ticket.id,
+                action="DEPARTMENT_CHANGED",
+                previous_value={"department_id": prev_dept},
+                new_value={
+                    "department_id": str(new_department_id)
+                    if new_department_id is not None
+                    else None
+                },
+            )
 
     if payload.category is not None:
-        ticket.category = payload.category.strip()
+        category = payload.category.strip()
+        if not category:
+            raise AppException(
+                message="Category cannot be empty or whitespace-only.",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                code="invalid_category",
+            )
+        ticket.category = category
 
     if payload.status is not None and payload.status != ticket.status:
+        if payload.status == TicketStatus.CLOSED and role != MembershipRole.ADMIN:
+            raise AppException(
+                message="Only administrators can close tickets.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                code="insufficient_permissions",
+            )
         prev_status = ticket.status.value
         _apply_status_transition(ticket, payload.status, role)
         record_audit_log(
@@ -331,6 +366,7 @@ def assign_ticket(
     _validate_agent_membership(db, organization_id, payload.agent_id)
 
     prev_agent = str(ticket.assigned_agent_id) if ticket.assigned_agent_id else None
+    previous_status = ticket.status
     ticket.assigned_agent_id = payload.agent_id
     if ticket.status == TicketStatus.OPEN:
         ticket.status = TicketStatus.IN_PROGRESS
@@ -352,6 +388,16 @@ def assign_ticket(
         previous_value={"assigned_agent_id": prev_agent},
         new_value={"assigned_agent_id": str(payload.agent_id)},
     )
+    if ticket.status != previous_status:
+        record_audit_log(
+            db,
+            organization_id=organization_id,
+            actor_id=actor.id,
+            ticket_id=ticket.id,
+            action="STATUS_CHANGED",
+            previous_value={"status": previous_status.value},
+            new_value={"status": ticket.status.value},
+        )
     db.add(ticket)
     db.commit()
     db.refresh(ticket)
@@ -452,8 +498,26 @@ def create_ticket_message(
                 status_code=status.HTTP_403_FORBIDDEN,
                 code="insufficient_permissions",
             )
+        if ticket.status == TicketStatus.RESOLVED:
+            raise AppException(
+                message="Reopen the resolved ticket before replying.",
+                status_code=status.HTTP_409_CONFLICT,
+                code="ticket_reopen_required",
+            )
+        if ticket.status == TicketStatus.CLOSED:
+            raise AppException(
+                message="This ticket is closed. Contact an administrator to reopen it.",
+                status_code=status.HTTP_409_CONFLICT,
+                code="ticket_closed",
+            )
         msg_type = MessageType.CUSTOMER_REPLY
     else:
+        if ticket.status == TicketStatus.CLOSED and payload.message_type != MessageType.INTERNAL_NOTE:
+            raise AppException(
+                message="Reopen the closed ticket before sending an ordinary reply.",
+                status_code=status.HTTP_409_CONFLICT,
+                code="ticket_reopen_required",
+            )
         if payload.message_type == MessageType.INTERNAL_NOTE:
             msg_type = MessageType.INTERNAL_NOTE
         else:

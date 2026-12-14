@@ -33,6 +33,9 @@ export default function TicketDetailPage() {
 
   const role = selectedOrganization?.role;
   const isStaff = role === "AGENT" || role === "ADMIN";
+  const isClosed = ticket?.status === "CLOSED";
+  const customerMustReopen = role === "CUSTOMER" && ticket?.status === "RESOLVED";
+  const canSendOrdinaryReply = ticket?.status !== "CLOSED" && !customerMustReopen;
 
   const loadData = useCallback(async () => {
     if (!selectedOrganization) {
@@ -135,7 +138,7 @@ export default function TicketDetailPage() {
     try {
       await createTicketMessage(selectedOrganization.id, ticket.id, {
         body: replyBody,
-        message_type: isStaff && isInternalNote ? "INTERNAL_NOTE" : undefined,
+        message_type: isStaff && (isInternalNote || isClosed) ? "INTERNAL_NOTE" : undefined,
       });
       setReplyBody("");
       setIsInternalNote(false);
@@ -189,12 +192,15 @@ export default function TicketDetailPage() {
               value={ticket.status}
               onChange={(e) => handleUpdate({ status: e.target.value })}
               aria-label="Status"
+              disabled={isClosed && role !== "ADMIN"}
             >
               <option value="OPEN">OPEN</option>
               <option value="IN_PROGRESS">IN_PROGRESS</option>
               <option value="WAITING_FOR_CUSTOMER">WAITING_FOR_CUSTOMER</option>
               <option value="RESOLVED">RESOLVED</option>
-              <option value="CLOSED">CLOSED</option>
+              {(role === "ADMIN" || ticket.status === "CLOSED") && (
+                <option value="CLOSED">CLOSED</option>
+              )}
             </select>
 
             <select
@@ -260,7 +266,8 @@ export default function TicketDetailPage() {
           </div>
         )}
 
-        {ticket.status === "RESOLVED" && (
+        {(ticket.status === "RESOLVED" ||
+          (ticket.status === "CLOSED" && role === "ADMIN")) && (
           <div style={{ marginTop: "1rem" }}>
             <button
               type="button"
@@ -277,34 +284,43 @@ export default function TicketDetailPage() {
         <h2>Conversation</h2>
         <MessageList messages={messages} />
 
-        <form onSubmit={handleSendMessage} style={{ marginTop: "1.25rem" }}>
-          <div className="form-group">
-            <label htmlFor="reply-body">
-              {isStaff && isInternalNote ? "Internal Note" : "Reply"}
-            </label>
-            <textarea
-              id="reply-body"
-              rows={3}
-              required
-              value={replyBody}
-              onChange={(e) => setReplyBody(e.target.value)}
-              placeholder="Write your message..."
-            />
-          </div>
-          {isStaff && (
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
-              <input
-                type="checkbox"
-                checked={isInternalNote}
-                onChange={(e) => setIsInternalNote(e.target.checked)}
+        {(canSendOrdinaryReply || isStaff) && (
+          <form onSubmit={handleSendMessage} style={{ marginTop: "1.25rem" }}>
+            <div className="form-group">
+              <label htmlFor="reply-body">
+              {isStaff && (isInternalNote || isClosed) ? "Internal Note" : "Reply"}
+              </label>
+              <textarea
+                id="reply-body"
+                rows={3}
+                required
+                value={replyBody}
+                onChange={(e) => setReplyBody(e.target.value)}
+                placeholder="Write your message..."
               />
-              Internal Note (hidden from customer)
-            </label>
-          )}
-          <button type="submit" className="btn btn-primary">
-            Send
-          </button>
-        </form>
+            </div>
+            {isStaff && (
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                <input
+                  type="checkbox"
+                  checked={isInternalNote || isClosed}
+                  disabled={isClosed}
+                  onChange={(e) => setIsInternalNote(e.target.checked)}
+                />
+                Internal Note (hidden from customer)
+              </label>
+            )}
+            <button type="submit" className="btn btn-primary">
+              Send
+            </button>
+          </form>
+        )}
+        {customerMustReopen && (
+          <p className="muted-text">Reopen this resolved ticket before sending another reply.</p>
+        )}
+        {isClosed && !isStaff && (
+          <p className="muted-text">This ticket is closed. An administrator must reopen it before you can reply.</p>
+        )}
       </section>
     </div>
   );

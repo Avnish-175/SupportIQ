@@ -32,6 +32,16 @@ class TicketUpdateRequest(BaseModel):
     department_id: uuid.UUID | None = None
     category: str | None = Field(default=None, min_length=2, max_length=100)
 
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Category cannot be empty or whitespace-only.")
+        return stripped
+
 
 class TicketAssignRequest(BaseModel):
     """Request schema for assigning or reassigning a ticket to an agent."""

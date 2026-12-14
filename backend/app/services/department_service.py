@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
@@ -66,7 +67,15 @@ def create_department(
         is_active=True,
     )
     db.add(dept)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppException(
+            message="A department with this name already exists in the organization.",
+            status_code=status.HTTP_409_CONFLICT,
+            code="department_already_exists",
+        ) from exc
     db.refresh(dept)
     return dept
 
@@ -114,6 +123,14 @@ def update_department(
         dept.is_active = payload.is_active
 
     db.add(dept)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppException(
+            message="A department with this name already exists in the organization.",
+            status_code=status.HTTP_409_CONFLICT,
+            code="department_already_exists",
+        ) from exc
     db.refresh(dept)
     return dept
