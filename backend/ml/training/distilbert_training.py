@@ -306,7 +306,7 @@ def compare_all_models(
     custom_config: TrainingRunConfig | None = None,
     distilbert_config: DistilBERTTrainingConfig | None = None,
     *,
-    prepared_pipeline=None,
+    prepared_pipeline: PreparedDataPipeline | None = None,
 ) -> dict[str, Any]:
     """Compare BaselineAttentionClassifier, SupportIQTransformerClassifier, and DistilBERT."""
     custom_cfg = custom_config or TrainingRunConfig()
