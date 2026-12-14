@@ -17,6 +17,12 @@ Each completed run records:
 ## 3. Model Selection (`ml/evaluation/selection.py`)
 
 `select_best_model(comparison_report)`:
-- Filters to `status == "completed"` runs.
-- Selects the best model primarily by **macro F1**, with `storage_size_bytes` and `duration_seconds` as secondary tie-breakers.
+- Filters to completed runs with valid validation and held-out test metrics.
+- Selects primarily by **validation macro F1**. Held-out test metrics are reported separately and never used to choose the winner, preventing test-set leakage.
+- Uses artifact size and training duration only as secondary tie-breakers.
 - Returns a `registration_payload` eligible for the Phase 11 admin API without automatically activating any model.
+
+
+## 4. Evaluation Integrity
+
+Validation macro F1 is used for early stopping and cross-architecture model selection. The held-out test split is evaluated only after checkpoint selection and is used for final reporting, not for choosing the winning architecture. Parameter counts include both trainable and total parameters for every supported architecture.
