@@ -20,11 +20,21 @@ export function AuthProvider({ children }) {
   );
   const [loading, setLoading] = useState(true);
 
+  const persistSelectedOrganization = (orgId) => {
+    setSelectedOrgId(orgId);
+    if (orgId) {
+      localStorage.setItem(ORG_STORAGE_KEY, orgId);
+    } else {
+      localStorage.removeItem(ORG_STORAGE_KEY);
+    }
+  };
+
   const loadSession = useCallback(async () => {
     const token = getAuthToken();
     if (!token) {
       setUser(null);
       setOrganizations([]);
+      persistSelectedOrganization("");
       setLoading(false);
       return;
     }
@@ -36,11 +46,17 @@ export function AuthProvider({ children }) {
       ]);
       setUser(me);
       setOrganizations(orgs);
+
+      const storedOrgId = localStorage.getItem(ORG_STORAGE_KEY) || "";
+      const validOrgId = orgs.some((org) => org.id === storedOrgId)
+        ? storedOrgId
+        : "";
+      persistSelectedOrganization(validOrgId);
     } catch {
       clearAuthToken();
-      localStorage.removeItem(ORG_STORAGE_KEY);
       setUser(null);
       setOrganizations([]);
+      persistSelectedOrganization("");
     } finally {
       setLoading(false);
     }
@@ -53,10 +69,25 @@ export function AuthProvider({ children }) {
   const login = async (credentials) => {
     const data = await loginUser(credentials);
     setAuthToken(data.access_token);
-    setUser(data.user);
-    const orgs = await fetchOrganizations();
-    setOrganizations(orgs);
-    return data.user;
+
+    try {
+      const orgs = await fetchOrganizations();
+      setUser(data.user);
+      setOrganizations(orgs);
+
+      const storedOrgId = localStorage.getItem(ORG_STORAGE_KEY) || "";
+      const validOrgId = orgs.some((org) => org.id === storedOrgId)
+        ? storedOrgId
+        : "";
+      persistSelectedOrganization(validOrgId);
+      return data.user;
+    } catch (error) {
+      clearAuthToken();
+      setUser(null);
+      setOrganizations([]);
+      persistSelectedOrganization("");
+      throw error;
+    }
   };
 
   const register = async (payload) => {
@@ -64,30 +95,31 @@ export function AuthProvider({ children }) {
     setAuthToken(data.access_token);
     setUser(data.user);
     setOrganizations([]);
+    persistSelectedOrganization("");
     return data.user;
   };
 
   const logout = () => {
     clearAuthToken();
-    localStorage.removeItem(ORG_STORAGE_KEY);
     setUser(null);
     setOrganizations([]);
-    setSelectedOrgId("");
+    persistSelectedOrganization("");
   };
 
   const refreshOrganizations = async () => {
     const orgs = await fetchOrganizations();
     setOrganizations(orgs);
+
+    const currentId = localStorage.getItem(ORG_STORAGE_KEY) || "";
+    if (!orgs.some((org) => org.id === currentId)) {
+      persistSelectedOrganization("");
+    }
     return orgs;
   };
 
   const selectOrganization = (orgId) => {
-    setSelectedOrgId(orgId);
-    if (orgId) {
-      localStorage.setItem(ORG_STORAGE_KEY, orgId);
-    } else {
-      localStorage.removeItem(ORG_STORAGE_KEY);
-    }
+    const allowed = organizations.some((org) => org.id === orgId);
+    persistSelectedOrganization(allowed ? orgId : "");
   };
 
   const selectedOrganization =
