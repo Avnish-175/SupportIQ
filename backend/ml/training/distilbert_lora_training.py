@@ -1,4 +1,5 @@
 import json
+import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -54,6 +55,46 @@ class DistilBERTLoRATrainingConfig:
     device_preference: str = "auto"
     artifact_dir: str = "ml/checkpoints/distilbert_lora"
 
+    def __post_init__(self) -> None:
+        if not self.sources or len(set(self.sources)) != len(self.sources):
+            raise ValueError("sources must contain at least one unique dataset.")
+        if self.label_field not in {"intent_label", "department_label"}:
+            raise ValueError("Unsupported label_field.")
+        for name, value in {
+            "batch_size": self.batch_size,
+            "gradient_accumulation_steps": self.gradient_accumulation_steps,
+            "max_length": self.max_length,
+            "num_epochs": self.num_epochs,
+            "patience": self.patience,
+            "r": self.r,
+            "lora_alpha": self.lora_alpha,
+        }.items():
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer.")
+        if not self.pretrained_model_name.strip():
+            raise ValueError("pretrained_model_name must be non-empty.")
+        if not math.isfinite(self.dropout) or not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be finite and in [0, 1).")
+        if not math.isfinite(self.lora_dropout) or not 0.0 <= self.lora_dropout < 1.0:
+            raise ValueError("lora_dropout must be finite and in [0, 1).")
+        if self.bias not in {"none", "all", "lora_only"}:
+            raise ValueError("Unsupported LoRA bias setting.")
+        allowed_targets = {"q_lin", "k_lin", "v_lin", "out_lin"}
+        if (
+            not self.target_modules
+            or len(set(self.target_modules)) != len(self.target_modules)
+            or not set(self.target_modules).issubset(allowed_targets)
+        ):
+            raise ValueError("target_modules must be unique supported DistilBERT attention projections.")
+        if (
+            not math.isfinite(self.learning_rate) or self.learning_rate <= 0
+            or not math.isfinite(self.weight_decay) or self.weight_decay < 0
+            or not math.isfinite(self.max_grad_norm) or self.max_grad_norm <= 0
+        ):
+            raise ValueError("Invalid optimizer or gradient clipping configuration.")
+        if type(self.seed) is not int:
+            raise ValueError("seed must be an integer.")
+
 
 def train_and_evaluate_distilbert_lora(
     config: DistilBERTLoRATrainingConfig,
@@ -65,7 +106,10 @@ def train_and_evaluate_distilbert_lora(
     set_seed(config.seed)
     start_time = time.perf_counter()
 
-    if splits is None or label_encoder is None:
+    if (splits is None) != (label_encoder is None):
+        raise ValueError("splits and label_encoder must either both be provided or both be omitted.")
+
+    if splits is None and label_encoder is None:
         pipeline = prepare_ticket_datasets(
             sources=config.sources,
             label_field=config.label_field,
@@ -191,6 +235,8 @@ def train_and_evaluate_distilbert_lora(
         num_classes=label_encoder.num_classes,
         label_names=label_names,
     )
+    if test_metrics.total_samples == 0:
+        raise ValueError("LoRA test loader produced no samples.")
     test_summary = _metrics_to_dict(test_metrics)
     (output_dir / "test_metrics.json").write_text(
         json.dumps(test_summary, indent=2), encoding="utf-8"
@@ -224,14 +270,31 @@ def compare_all_four_models(
         seed=custom_cfg.seed,
     )
 
-    three_way = compare_all_models(custom_cfg, distil_cfg)
+    shared_fields = ("sources", "label_field", "seed", "max_length")
+    mismatches = [
+        field
+        for field in shared_fields
+        if getattr(custom_cfg, field) != getattr(distil_cfg, field)
+        or getattr(custom_cfg, field) != getattr(lora_cfg, field)
+    ]
+    if mismatches:
+        raise ValueError(
+            "Four-model comparison settings must match for: "
+            + ", ".join(mismatches)
+        )
 
+    # Prepare one canonical split/label mapping and pass it to every model.
     pipeline = prepare_ticket_datasets(
-        sources=lora_cfg.sources,
-        label_field=lora_cfg.label_field,
-        batch_size=lora_cfg.batch_size,
-        max_length=lora_cfg.max_length,
-        seed=lora_cfg.seed,
+        sources=custom_cfg.sources,
+        label_field=custom_cfg.label_field,
+        batch_size=custom_cfg.batch_size,
+        max_length=custom_cfg.max_length,
+        seed=custom_cfg.seed,
+    )
+    three_way = compare_all_models(
+        custom_cfg,
+        distil_cfg,
+        prepared_pipeline=pipeline,
     )
     lora_result = train_and_evaluate_distilbert_lora(
         lora_cfg,
