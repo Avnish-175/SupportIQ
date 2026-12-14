@@ -81,3 +81,87 @@ export function createOrganization(payload) {
     body: JSON.stringify(payload),
   });
 }
+
+export function fetchOrganizationMembers(organizationId) {
+  return apiRequest(`/organizations/${organizationId}/members`);
+}
+
+export function fetchDepartments(organizationId) {
+  return apiRequest(`/organizations/${organizationId}/departments`);
+}
+
+export function createDepartment(organizationId, payload) {
+  return apiRequest(`/organizations/${organizationId}/departments`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateDepartment(organizationId, departmentId, payload) {
+  return apiRequest(`/organizations/${organizationId}/departments/${departmentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchTickets(organizationId, params = {}) {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.assigned) query.set("assigned", params.assigned);
+  const qs = query.toString();
+  return apiRequest(`/organizations/${organizationId}/tickets${qs ? `?${qs}` : ""}`);
+}
+
+export function createTicket(organizationId, payload) {
+  return apiRequest(`/organizations/${organizationId}/tickets`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchTicket(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}`);
+}
+
+export function updateTicket(organizationId, ticketId, payload) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function assignTicket(organizationId, ticketId, payload) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/assign`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resolveTicket(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/resolve`, {
+    method: "POST",
+  });
+}
+
+export function closeTicket(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/close`, {
+    method: "POST",
+  });
+}
+
+export function reopenTicket(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/reopen`, {
+    method: "POST",
+  });
+}
+
+export function fetchTicketMessages(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/messages`);
+}
+
+export function createTicketMessage(organizationId, ticketId, payload) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/messages`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.membership import MembershipRole
 
@@ -13,13 +13,38 @@ class OrganizationCreateRequest(BaseModel):
     slug: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
 
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 2:
+            raise ValueError("Organization name must contain at least two non-whitespace characters.")
+        return normalized
+
+    @field_validator("slug")
+    @classmethod
+    def normalize_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip().lower()
+
 
 class OrganizationUpdateRequest(BaseModel):
-    """Request schema for updating an organization."""
+    """Request schema for updating organization details."""
 
     name: str | None = Field(default=None, min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if len(normalized) < 2:
+            raise ValueError("Organization name must contain at least two non-whitespace characters.")
+        return normalized
 
 
 class OrganizationResponse(BaseModel):
