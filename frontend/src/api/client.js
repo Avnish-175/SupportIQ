@@ -17,7 +17,7 @@ export function clearAuthToken() {
 
 /**
  * Perform an HTTP request against the SupportIQ backend API.
- * @param {string} path - Endpoint path relative to API_BASE_URL (e.g. "/health").
+ * @param {string} path - Endpoint path relative to API_BASE_URL.
  * @param {RequestInit} [options] - Fetch options.
  * @returns {Promise<any>} Parsed JSON response.
  */
@@ -34,16 +34,16 @@ export async function apiRequest(path, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const response = await fetch(url, { ...options, headers });
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
     const message =
       errorBody?.error?.message || `Request failed with status ${response.status}`;
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    error.code = errorBody?.error?.code;
+    throw error;
   }
 
   return response.json();

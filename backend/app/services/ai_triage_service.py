@@ -9,9 +9,9 @@ from app.models.membership import MembershipRole
 from app.models.model_version import ModelVersion
 from app.models.user import User
 from app.schemas.ai_triage import AITriageCandidate, AITriageResponse
-from app.services import ticket_service
+from app.services import model_version_service, ticket_service
 from app.services.audit_service import record_audit_log
-from ml.inference import ModelUnavailableError, ModelVersionInfo, get_prediction_service
+from ml.inference import ModelUnavailableError, get_prediction_service
 
 
 def run_ticket_ai_triage(
@@ -39,19 +39,11 @@ def run_ticket_ai_triage(
             code="model_unavailable",
         )
 
-    version_info = ModelVersionInfo(
-        model_name=active_mv.model_name,
-        architecture=active_mv.architecture.value,
-        version=active_mv.version,
-        artifact_dir=active_mv.artifact_dir,
-        label_field=active_mv.label_field,
-        is_active=active_mv.is_active,
-        created_at=active_mv.created_at,
-    )
-
-    service = get_prediction_service()
     try:
-        prediction = service.predict_with_version(
+        # Revalidate the persisted path on every metadata refresh, not only at
+        # activation, so a changed configuration or tampered DB value is rejected.
+        version_info = model_version_service.to_model_version_info(active_mv)
+        prediction = get_prediction_service().predict_with_version(
             version_info,
             subject=ticket.subject,
             description=ticket.description,

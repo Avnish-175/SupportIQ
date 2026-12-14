@@ -3,7 +3,6 @@
 Revision ID: 0003_phase11_model_versions
 Revises: 0002_phase3_tickets
 Create Date: 2026-12-15
-
 """
 from typing import Sequence, Union
 
@@ -11,7 +10,6 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-# revision identifiers, used by Alembic.
 revision: str = "0003_phase11_model_versions"
 down_revision: Union[str, Sequence[str], None] = "0002_phase3_tickets"
 branch_labels: Union[str, Sequence[str], None] = None
@@ -50,9 +48,19 @@ def upgrade() -> None:
         ["label_field", "is_active"],
         unique=False,
     )
+    op.create_index(
+        "uq_model_versions_one_active_per_task",
+        "model_versions",
+        ["label_field"],
+        unique=True,
+        postgresql_where=sa.text("is_active IS TRUE"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "uq_model_versions_one_active_per_task", table_name="model_versions"
+    )
     op.drop_index("ix_model_versions_label_field_active", table_name="model_versions")
     op.drop_table("model_versions")
     postgresql.ENUM(name="model_architecture").drop(op.get_bind(), checkfirst=True)

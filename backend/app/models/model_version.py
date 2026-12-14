@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +25,12 @@ class ModelVersion(Base):
     __table_args__ = (
         UniqueConstraint("model_name", "version", name="uq_model_name_version"),
         Index("ix_model_versions_label_field_active", "label_field", "is_active"),
+        Index(
+            "uq_model_versions_one_active_per_task",
+            "label_field",
+            unique=True,
+            postgresql_where=text("is_active IS TRUE"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
