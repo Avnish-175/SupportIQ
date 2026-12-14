@@ -27,3 +27,13 @@ $$W = W_0 + \frac{\alpha}{r} B A$$
 
 - LoRA substantially reduces trainable parameters and optimizer state memory during training on 8 GB RAM / RTX 2050 (4 GB VRAM).
 - Note: LoRA does **not** guarantee lower total inference memory unless adapters are merged into the base weights, as the base model still resides in memory.
+
+
+## 6. Validation and Fair Comparison Safeguards
+
+- LoRA configuration validates class count, sequence length, dropout, rank, alpha, bias mode, and the supported DistilBERT attention projection names.
+- Forward inputs validate non-empty token batches, integer token IDs, and matching binary attention masks.
+- Training requires either both precomputed splits and the training-fitted label encoder, or neither; partial input is rejected.
+- The four-model comparison checks that sources, label field, seed, and maximum sequence length match across all configurations.
+- One prepared pipeline supplies the exact same split records and label mapping to the baseline, custom Transformer, full DistilBERT, and LoRA DistilBERT.
+- Static review does not establish that a particular installed Transformers/PEFT version can load the pretrained model or that the configured target modules are available at runtime.

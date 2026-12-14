@@ -10,7 +10,7 @@ from torch.optim import AdamW
 from torch.utils.data import DataLoader
 
 from ml.datasets.distilbert_dataset import build_distilbert_dataloaders
-from ml.datasets.pipeline import prepare_ticket_datasets
+from ml.datasets.pipeline import PreparedDataPipeline, prepare_ticket_datasets
 from ml.datasets.splitter import DatasetSplits
 from ml.evaluation.metrics import (
     ClassificationMetrics,
@@ -305,6 +305,8 @@ def train_and_evaluate_distilbert(
 def compare_all_models(
     custom_config: TrainingRunConfig | None = None,
     distilbert_config: DistilBERTTrainingConfig | None = None,
+    *,
+    prepared_pipeline: PreparedDataPipeline | None = None,
 ) -> dict[str, Any]:
     """Compare BaselineAttentionClassifier, SupportIQTransformerClassifier, and DistilBERT."""
     custom_cfg = custom_config or TrainingRunConfig()
@@ -322,13 +324,18 @@ def compare_all_models(
     if mismatches:
         raise ValueError("Three-model comparison settings must match for: " + ", ".join(mismatches))
 
-    pipeline = prepare_ticket_datasets(
+    pipeline = prepared_pipeline or prepare_ticket_datasets(
         sources=distil_cfg.sources,
         label_field=distil_cfg.label_field,
         batch_size=custom_cfg.batch_size,
         max_length=distil_cfg.max_length,
         seed=distil_cfg.seed,
     )
+    if (
+        pipeline.report.get("sources") != list(distil_cfg.sources)
+        or pipeline.report.get("label_field") != distil_cfg.label_field
+    ):
+        raise ValueError("prepared_pipeline source or label configuration does not match the comparison.")
     base_comparison = compare_baseline_vs_transformer(custom_cfg, prepared_pipeline=pipeline)
     distilbert_result = train_and_evaluate_distilbert(
         distil_cfg,
