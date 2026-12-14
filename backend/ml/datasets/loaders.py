@@ -5,6 +5,11 @@ from ml.datasets.schema import UnifiedTicketRecord
 from ml.preprocessing.label_mapping import map_intent_to_department, normalize_label
 
 
+def _as_text(value: Any) -> str:
+    """Convert dataset text safely without turning missing values into the word 'None'."""
+    return "" if value is None else str(value)
+
+
 class BaseUnifiedDatasetLoader(ABC):
     """Abstract interface for loading datasets into UnifiedTicketRecord."""
 
@@ -28,12 +33,12 @@ class Banking77Loader(BaseUnifiedDatasetLoader):
         records: list[UnifiedTicketRecord] = []
 
         for row in dataset:
-            raw_text = str(row.get("text", ""))
+            raw_text = _as_text(row.get("text"))
             raw_label_id = row.get("label")
             original_label = (
                 label_feature.int2str(raw_label_id)
                 if hasattr(label_feature, "int2str") and raw_label_id is not None
-                else str(raw_label_id)
+                else _as_text(raw_label_id)
             )
             intent = normalize_label(original_label)
             department = map_intent_to_department(intent)
@@ -46,7 +51,7 @@ class Banking77Loader(BaseUnifiedDatasetLoader):
                     urgency_label=None,
                     sentiment_label=None,
                     source_dataset=self.source_name,
-                    original_label=original_label,
+                    original_label=original_label or None,
                 )
             )
         return records
@@ -67,15 +72,17 @@ class BitextSupportLoader(BaseUnifiedDatasetLoader):
         records: list[UnifiedTicketRecord] = []
 
         for row in dataset:
-            raw_text = str(row.get("instruction", ""))
+            raw_text = _as_text(row.get("instruction"))
             original_intent = row.get("intent")
             original_category = row.get("category")
+            intent_text = _as_text(original_intent)
+            category_text = _as_text(original_category)
             original_label = (
-                f"{original_category}:{original_intent}"
-                if original_category and original_intent
-                else str(original_intent or original_category or "")
+                f"{category_text}:{intent_text}"
+                if category_text and intent_text
+                else intent_text or category_text
             )
-            intent = normalize_label(str(original_intent)) if original_intent else None
+            intent = normalize_label(intent_text) if intent_text else None
             department = map_intent_to_department(intent) if intent else None
 
             records.append(
