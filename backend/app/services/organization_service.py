@@ -15,6 +15,7 @@ from app.schemas.organization import (
     OrganizationUpdateRequest,
     OrganizationWithRoleResponse,
 )
+from app.services.department_service import seed_default_departments
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -74,6 +75,7 @@ def create_organization(
             is_active=True,
         )
         db.add(membership)
+        seed_default_departments(db, org.id)
         db.commit()
         db.refresh(org)
     except IntegrityError:

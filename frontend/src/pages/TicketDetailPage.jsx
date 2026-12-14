@@ -1,0 +1,311 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  assignTicket,
+  closeTicket,
+  createTicketMessage,
+  fetchDepartments,
+  fetchOrganizationMembers,
+  fetchTicket,
+  fetchTicketMessages,
+  reopenTicket,
+  resolveTicket,
+  updateTicket,
+} from "../api/client";
+import MessageList from "../components/MessageList";
+import PriorityBadge from "../components/PriorityBadge";
+import StatusBadge from "../components/StatusBadge";
+import { useAuth } from "../context/AuthContext";
+
+export default function TicketDetailPage() {
+  const { ticketId } = useParams();
+  const { selectedOrganization } = useAuth();
+
+  const [ticket, setTicket] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [agents, setAgents] = useState([]);
+  const [replyBody, setReplyBody] = useState("");
+  const [isInternalNote, setIsInternalNote] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const role = selectedOrganization?.role;
+  const isStaff = role === "AGENT" || role === "ADMIN";
+
+  const loadData = useCallback(async () => {
+    if (!selectedOrganization) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const [ticketData, messageData, deptData] = await Promise.all([
+        fetchTicket(selectedOrganization.id, ticketId),
+        fetchTicketMessages(selectedOrganization.id, ticketId),
+        fetchDepartments(selectedOrganization.id),
+      ]);
+      setTicket(ticketData);
+      setMessages(messageData);
+      setDepartments(deptData);
+      setSelectedAgentId(ticketData.assigned_agent_id || "");
+
+      if (isStaff) {
+        const members = await fetchOrganizationMembers(selectedOrganization.id);
+        setAgents(
+          members.filter((m) => m.is_active && (m.role === "AGENT" || m.role === "ADMIN"))
+        );
+      }
+    } catch (err) {
+      setError(err.message || "Failed to load ticket.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedOrganization, ticketId, isStaff]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  if (!selectedOrganization) {
+    return (
+      <section className="card">
+        <p>
+          Please <Link to="/organizations">select an organization</Link> first.
+        </p>
+      </section>
+    );
+  }
+
+  if (loading) {
+    return (
+      <section className="card">
+        <p>Loading ticket...</p>
+      </section>
+    );
+  }
+
+  if (!ticket) {
+    return (
+      <section className="card">
+        {error && <div className="error-banner">{error}</div>}
+        <Link to="/tickets">Back to Tickets</Link>
+      </section>
+    );
+  }
+
+  const handleUpdate = async (fields) => {
+    setError("");
+    try {
+      const updated = await updateTicket(selectedOrganization.id, ticket.id, fields);
+      setTicket(updated);
+    } catch (err) {
+      setError(err.message || "Failed to update ticket.");
+    }
+  };
+
+  const handleAssign = async () => {
+    if (!selectedAgentId) return;
+    setError("");
+    try {
+      const updated = await assignTicket(selectedOrganization.id, ticket.id, {
+        agent_id: selectedAgentId,
+      });
+      setTicket(updated);
+    } catch (err) {
+      setError(err.message || "Failed to assign ticket.");
+    }
+  };
+
+  const handleTransition = async (actionFn) => {
+    setError("");
+    try {
+      const updated = await actionFn(selectedOrganization.id, ticket.id);
+      setTicket(updated);
+    } catch (err) {
+      setError(err.message || "Failed to update ticket status.");
+    }
+  };
+
+  const handleSendMessage = async (event) => {
+    event.preventDefault();
+    setError("");
+    try {
+      await createTicketMessage(selectedOrganization.id, ticket.id, {
+        body: replyBody,
+        message_type: isStaff && isInternalNote ? "INTERNAL_NOTE" : undefined,
+      });
+      setReplyBody("");
+      setIsInternalNote(false);
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Failed to send message.");
+    }
+  };
+
+  return (
+    <div style={{ display: "grid", gap: "1.5rem" }}>
+      <section className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+          <div>
+            <h1 style={{ margin: "0 0 0.5rem 0" }}>
+              #{ticket.ticket_number} — {ticket.subject}
+            </h1>
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+              <StatusBadge status={ticket.status} />
+              <PriorityBadge priority={ticket.priority} />
+              <span style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
+                Category: {ticket.category}
+              </span>
+            </div>
+          </div>
+          <Link to="/tickets" className="btn btn-secondary">
+            Back to Tickets
+          </Link>
+        </div>
+
+        {error && (
+          <div className="error-banner" style={{ marginTop: "1rem" }}>
+            {error}
+          </div>
+        )}
+
+        <p style={{ marginTop: "1rem", whiteSpace: "pre-wrap" }}>{ticket.description}</p>
+
+        {isStaff && (
+          <div
+            style={{
+              display: "flex",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+              marginTop: "1rem",
+              paddingTop: "1rem",
+              borderTop: "1px solid var(--color-border)",
+            }}
+          >
+            <select
+              value={ticket.status}
+              onChange={(e) => handleUpdate({ status: e.target.value })}
+              aria-label="Status"
+            >
+              <option value="OPEN">OPEN</option>
+              <option value="IN_PROGRESS">IN_PROGRESS</option>
+              <option value="WAITING_FOR_CUSTOMER">WAITING_FOR_CUSTOMER</option>
+              <option value="RESOLVED">RESOLVED</option>
+              <option value="CLOSED">CLOSED</option>
+            </select>
+
+            <select
+              value={ticket.priority}
+              onChange={(e) => handleUpdate({ priority: e.target.value })}
+              aria-label="Priority"
+            >
+              <option value="LOW">LOW</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="HIGH">HIGH</option>
+              <option value="URGENT">URGENT</option>
+            </select>
+
+            <select
+              value={ticket.department_id || ""}
+              onChange={(e) =>
+                handleUpdate({ department_id: e.target.value || null })
+              }
+              aria-label="Department"
+            >
+              <option value="">No Department</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedAgentId}
+              onChange={(e) => setSelectedAgentId(e.target.value)}
+              aria-label="Assign Agent"
+            >
+              <option value="">Unassigned</option>
+              {agents.map((a) => (
+                <option key={a.user_id} value={a.user_id}>
+                  {a.full_name} ({a.role})
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn btn-secondary" onClick={handleAssign}>
+              Assign
+            </button>
+
+            {ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleTransition(resolveTicket)}
+              >
+                Resolve
+              </button>
+            )}
+            {role === "ADMIN" && ticket.status !== "CLOSED" && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => handleTransition(closeTicket)}
+              >
+                Close
+              </button>
+            )}
+          </div>
+        )}
+
+        {ticket.status === "RESOLVED" && (
+          <div style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => handleTransition(reopenTicket)}
+            >
+              Reopen Ticket
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Conversation</h2>
+        <MessageList messages={messages} />
+
+        <form onSubmit={handleSendMessage} style={{ marginTop: "1.25rem" }}>
+          <div className="form-group">
+            <label htmlFor="reply-body">
+              {isStaff && isInternalNote ? "Internal Note" : "Reply"}
+            </label>
+            <textarea
+              id="reply-body"
+              rows={3}
+              required
+              value={replyBody}
+              onChange={(e) => setReplyBody(e.target.value)}
+              placeholder="Write your message..."
+            />
+          </div>
+          {isStaff && (
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
+              <input
+                type="checkbox"
+                checked={isInternalNote}
+                onChange={(e) => setIsInternalNote(e.target.checked)}
+              />
+              Internal Note (hidden from customer)
+            </label>
+          )}
+          <button type="submit" className="btn btn-primary">
+            Send
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}

@@ -19,6 +19,10 @@ export default function Navbar() {
         {user ? (
           <>
             <Link to="/">Dashboard</Link>
+            <Link to="/tickets">Tickets</Link>
+            {selectedOrganization?.role === "ADMIN" && (
+              <Link to="/departments">Departments</Link>
+            )}
             <Link to="/organizations">
               {selectedOrganization
                 ? `${selectedOrganization.name} (${selectedOrganization.role})`
