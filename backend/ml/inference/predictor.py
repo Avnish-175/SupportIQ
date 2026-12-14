@@ -19,6 +19,10 @@ class TicketPredictor:
         self, subject: str, description: str, top_k: int = 3
     ) -> TriagePrediction:
         """Predict intent, confidence, top-k candidates, and suggested department."""
+        if type(top_k) is not int or top_k < 1:
+            raise ValueError("top_k must be a positive integer.")
+        if not isinstance(subject, str) or not isinstance(description, str):
+            raise ValueError("subject and description must be strings.")
         text = normalize_text(f"{subject} {description}")
         if not text:
             raise ValueError("Cannot run inference on empty ticket text.")
