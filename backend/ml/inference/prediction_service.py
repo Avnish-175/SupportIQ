@@ -7,7 +7,7 @@ from ml.inference.schemas import ModelVersionInfo, TriagePrediction
 
 
 class PredictionService:
-    """Thread-safe inference service that caches the active loaded model."""
+    """Thread-safe inference service that caches loaded models by (task, name, version)."""
 
     def __init__(
         self,
@@ -17,31 +17,38 @@ class PredictionService:
         self.registry = registry or ModelRegistry()
         self.device_preference = device_preference
         self._lock = threading.RLock()
-        self._cached_bundle: LoadedModelBundle | None = None
-        self._cached_label_field: str | None = None
+        self._cache: dict[str, LoadedModelBundle] = {}
 
-    def _get_predictor(self, label_field: str = "intent_label") -> TicketPredictor:
-        active_info = self.registry.get_active(label_field=label_field)
+    def invalidate_cache(self, label_field: str | None = None) -> None:
         with self._lock:
+            if label_field is None:
+                self._cache.clear()
+            else:
+                self._cache.pop(label_field, None)
+
+    def predict_with_version(
+        self,
+        info: ModelVersionInfo,
+        subject: str,
+        description: str,
+        *,
+        top_k: int = 3,
+    ) -> TriagePrediction:
+        """Predict using a specific ModelVersionInfo, caching by (label_field, name, version)."""
+        with self._lock:
+            cached = self._cache.get(info.label_field)
             if (
-                self._cached_bundle is None
-                or self._cached_bundle.info.model_name != active_info.model_name
-                or self._cached_bundle.info.version != active_info.version
-                or self._cached_label_field != label_field
+                cached is None
+                or cached.info.model_name != info.model_name
+                or cached.info.version != info.version
             ):
-                self._cached_bundle = load_model_bundle(
-                    active_info, device_preference=self.device_preference
+                cached = load_model_bundle(
+                    info, device_preference=self.device_preference
                 )
-                self._cached_label_field = label_field
-            return TicketPredictor(self._cached_bundle)
+                self._cache[info.label_field] = cached
+            predictor = TicketPredictor(cached)
 
-    def register_and_activate(self, info: ModelVersionInfo) -> ModelVersionInfo:
-        with self._lock:
-            self.registry.register(info)
-            activated = self.registry.activate(info.model_name, info.version)
-            self._cached_bundle = None
-            self._cached_label_field = None
-            return activated
+        return predictor.predict(subject=subject, description=description, top_k=top_k)
 
     def predict_ticket(
         self,
@@ -51,8 +58,10 @@ class PredictionService:
         top_k: int = 3,
         label_field: str = "intent_label",
     ) -> TriagePrediction:
-        predictor = self._get_predictor(label_field=label_field)
-        return predictor.predict(subject=subject, description=description, top_k=top_k)
+        active_info = self.registry.get_active(label_field=label_field)
+        return self.predict_with_version(
+            active_info, subject=subject, description=description, top_k=top_k
+        )
 
 
 _default_prediction_service = PredictionService()

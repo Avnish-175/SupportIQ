@@ -1,15 +1,17 @@
 import uuid
 
 from fastapi import status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
 from app.models.membership import MembershipRole
+from app.models.model_version import ModelVersion
 from app.models.user import User
 from app.schemas.ai_triage import AITriageCandidate, AITriageResponse
 from app.services import ticket_service
 from app.services.audit_service import record_audit_log
-from ml.inference import ModelUnavailableError, get_prediction_service
+from ml.inference import ModelUnavailableError, ModelVersionInfo, get_prediction_service
 
 
 def run_ticket_ai_triage(
@@ -24,9 +26,33 @@ def run_ticket_ai_triage(
     """Run advisory AI intent triage for a ticket without modifying ticket fields."""
     ticket = ticket_service.get_ticket(db, organization_id, ticket_id, actor, role)
 
+    active_mv = db.scalar(
+        select(ModelVersion).where(
+            ModelVersion.label_field == "intent_label",
+            ModelVersion.is_active.is_(True),
+        )
+    )
+    if active_mv is None:
+        raise AppException(
+            message="AI triage model is currently unavailable.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="model_unavailable",
+        )
+
+    version_info = ModelVersionInfo(
+        model_name=active_mv.model_name,
+        architecture=active_mv.architecture.value,
+        version=active_mv.version,
+        artifact_dir=active_mv.artifact_dir,
+        label_field=active_mv.label_field,
+        is_active=active_mv.is_active,
+        created_at=active_mv.created_at,
+    )
+
     service = get_prediction_service()
     try:
-        prediction = service.predict_ticket(
+        prediction = service.predict_with_version(
+            version_info,
             subject=ticket.subject,
             description=ticket.description,
             top_k=top_k,

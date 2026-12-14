@@ -33,6 +33,9 @@
 
 ### Phase 10: Inference & AI Triage Integration
 - Local artifact `ModelRegistry`, `PredictionService` (`torch.inference_mode()`), and `POST /api/v1/organizations/{organization_id}/tickets/{ticket_id}/ai-triage`.
+
+### Phase 11: Persistent Model Management & Frontend AI Triage
+- PostgreSQL `model_versions` table, admin-only model management API, cache invalidation, `ModelsPage`, and advisory AI Triage UI on `TicketDetailPage`.
 - Implement fine-tuning loop for ticket classification (department, priority, intent).
 - Log metrics (accuracy, macro-F1) and save LoRA adapters.
 

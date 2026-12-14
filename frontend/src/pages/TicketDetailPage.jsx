@@ -10,6 +10,7 @@ import {
   fetchTicketMessages,
   reopenTicket,
   resolveTicket,
+  runTicketAITriage,
   updateTicket,
 } from "../api/client";
 import MessageList from "../components/MessageList";
@@ -30,6 +31,9 @@ export default function TicketDetailPage() {
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageError, setTriageError] = useState("");
+  const [triageResult, setTriageResult] = useState(null);
 
   const role = selectedOrganization?.role;
   const isStaff = role === "AGENT" || role === "ADMIN";

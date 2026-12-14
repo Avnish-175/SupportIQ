@@ -3,6 +3,7 @@
 from app.models.audit_log import AuditLog
 from app.models.department import Department
 from app.models.membership import Membership, MembershipRole
+from app.models.model_version import ModelArchitecture, ModelVersion
 from app.models.organization import Organization
 from app.models.ticket import Ticket, TicketPriority, TicketStatus
 from app.models.ticket_assignment import TicketAssignment
@@ -22,4 +23,6 @@ __all__ = [
     "MessageType",
     "TicketAssignment",
     "AuditLog",
+    "ModelVersion",
+    "ModelArchitecture",
 ]

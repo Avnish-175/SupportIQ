@@ -165,3 +165,32 @@ export function createTicketMessage(organizationId, ticketId, payload) {
     body: JSON.stringify(payload),
   });
 }
+
+export function runTicketAITriage(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/ai-triage`, {
+    method: "POST",
+  });
+}
+
+export function fetchModelVersions(organizationId) {
+  return apiRequest(`/organizations/${organizationId}/models`);
+}
+
+export function registerModelVersion(organizationId, payload) {
+  return apiRequest(`/organizations/${organizationId}/models`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function activateModelVersion(organizationId, modelId) {
+  return apiRequest(`/organizations/${organizationId}/models/${modelId}/activate`, {
+    method: "POST",
+  });
+}
+
+export function deactivateModelVersion(organizationId, modelId) {
+  return apiRequest(`/organizations/${organizationId}/models/${modelId}/deactivate`, {
+    method: "POST",
+  });
+}

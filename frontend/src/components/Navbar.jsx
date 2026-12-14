@@ -21,7 +21,10 @@ export default function Navbar() {
             <Link to="/">Dashboard</Link>
             <Link to="/tickets">Tickets</Link>
             {selectedOrganization?.role === "ADMIN" && (
-              <Link to="/departments">Departments</Link>
+              <>
+                <Link to="/departments">Departments</Link>
+                <Link to="/models">Models</Link>
+              </>
             )}
             <Link to="/organizations">
               {selectedOrganization

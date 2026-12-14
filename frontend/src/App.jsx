@@ -6,6 +6,7 @@ import CreateTicketPage from "./pages/CreateTicketPage";
 import DashboardPage from "./pages/DashboardPage";
 import DepartmentsPage from "./pages/DepartmentsPage";
 import LoginPage from "./pages/LoginPage";
+import ModelsPage from "./pages/ModelsPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import OrganizationsPage from "./pages/OrganizationsPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -65,6 +66,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <DepartmentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/models"
+              element={
+                <ProtectedRoute>
+                  <ModelsPage />
                 </ProtectedRoute>
               }
             />

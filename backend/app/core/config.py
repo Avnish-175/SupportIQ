@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "development-only-change-this-secret-before-deployment"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    MODEL_ARTIFACTS_BASE_DIR: str = "ml/checkpoints"
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
