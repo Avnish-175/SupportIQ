@@ -3,6 +3,7 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 from typing import Any
 
 import torch
@@ -49,6 +50,36 @@ class OrchestratedRunConfig:
     device_preference: str = "auto"
     base_artifact_dir: str = "ml/checkpoints/runs"
 
+    def __post_init__(self) -> None:
+        allowed_architectures = {
+            "baseline", "custom_transformer", "distilbert", "distilbert_lora"
+        }
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", self.run_id):
+            raise ValueError("run_id must be a safe 1-64 character identifier.")
+        if not self.architectures or len(set(self.architectures)) != len(self.architectures):
+            raise ValueError("architectures must be non-empty and unique.")
+        unsupported = set(self.architectures) - allowed_architectures
+        if unsupported:
+            raise ValueError(f"Unsupported architecture(s): {sorted(unsupported)}.")
+        if not self.sources or len(set(self.sources)) != len(self.sources):
+            raise ValueError("sources must be non-empty and unique.")
+        if self.label_field not in {"intent_label", "department_label"}:
+            raise ValueError("Unsupported label_field.")
+        for name, value in {
+            "seed": self.seed,
+            "max_length": self.max_length,
+            "batch_size_custom": self.batch_size_custom,
+            "batch_size_hf": self.batch_size_hf,
+            "gradient_accumulation_steps": self.gradient_accumulation_steps,
+            "num_epochs_custom": self.num_epochs_custom,
+            "num_epochs_hf": self.num_epochs_hf,
+            "patience": self.patience,
+        }.items():
+            if type(value) is not int or (name != "seed" and value < 1):
+                raise ValueError(f"{name} must be {'an integer' if name == 'seed' else 'a positive integer'}.")
+        if not self.base_artifact_dir.strip():
+            raise ValueError("base_artifact_dir must be non-empty.")
+
 
 def _measure_dir_bytes(path: Path) -> int | None:
     if not path.exists():
@@ -93,8 +124,9 @@ def _format_markdown_report(report: dict[str, Any]) -> str:
 
 def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
     """Run controlled training and evaluation across requested architectures."""
-    run_dir = Path(config.base_artifact_dir) / config.run_id
-    if run_dir.exists():
+    base_dir = Path(config.base_artifact_dir).resolve()
+    run_dir = base_dir / config.run_id
+    if run_dir.exists() or run_dir.is_symlink():
         raise FileExistsError(
             f"Run directory already exists and will not be overwritten: {run_dir}"
         )
@@ -213,6 +245,13 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
             else:
                 raise ValueError(f"Unsupported architecture: {arch}")
 
+            if (
+                not isinstance(res, dict)
+                or not isinstance(res.get("test_metrics"), dict)
+                or "macro_f1" not in res["test_metrics"]
+                or res.get("best_val_macro_f1") is None
+            ):
+                raise ValueError("Training returned incomplete validation/test metrics.")
             res["status"] = "completed"
             res["storage_size_bytes"] = _measure_dir_bytes(arch_dir)
             results[arch] = res
