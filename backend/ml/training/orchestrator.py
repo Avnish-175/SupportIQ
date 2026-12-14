@@ -1,3 +1,4 @@
+import gc
 import json
 import time
 from dataclasses import asdict, dataclass
@@ -259,8 +260,25 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
             res["status"] = "completed"
             res["storage_size_bytes"] = _measure_dir_bytes(arch_dir)
             results[arch] = res
+            print(f"[SupportIQ] Completed {arch}: macro_f1={res['test_metrics']['macro_f1']:.4f}")
+        except torch.cuda.OutOfMemoryError as exc:
+            results[arch] = {
+                "status": "failed",
+                "error_type": "cuda_oom",
+                "error": str(exc),
+            }
+            print(f"[SupportIQ] Failed {arch} (CUDA OOM): {exc}")
         except Exception as exc:
-            results[arch] = {"status": "failed", "error": str(exc)}
+            results[arch] = {
+                "status": "failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            }
+            print(f"[SupportIQ] Failed {arch}: {exc}")
+        finally:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
     report = {
         "run_id": config.run_id,
