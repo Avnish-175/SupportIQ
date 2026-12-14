@@ -33,6 +33,7 @@ export default function TicketDetailPage() {
   const [error, setError] = useState("");
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageError, setTriageError] = useState("");
+  const [triageUnavailable, setTriageUnavailable] = useState(false);
   const [triageResult, setTriageResult] = useState(null);
 
   const role = selectedOrganization?.role;
@@ -79,19 +80,13 @@ export default function TicketDetailPage() {
   if (!selectedOrganization) {
     return (
       <section className="card">
-        <p>
-          Please <Link to="/organizations">select an organization</Link> first.
-        </p>
+        <p>Please <Link to="/organizations">select an organization</Link> first.</p>
       </section>
     );
   }
 
   if (loading) {
-    return (
-      <section className="card">
-        <p>Loading ticket...</p>
-      </section>
-    );
+    return <section className="card"><p>Loading ticket...</p></section>;
   }
 
   if (!ticket) {
@@ -136,6 +131,25 @@ export default function TicketDetailPage() {
     }
   };
 
+  const handleRunAITriage = async () => {
+    if (!isStaff || triageLoading) return;
+    setTriageLoading(true);
+    setTriageError("");
+    setTriageUnavailable(false);
+    setTriageResult(null);
+    try {
+      const result = await runTicketAITriage(selectedOrganization.id, ticket.id);
+      setTriageResult(result);
+    } catch (err) {
+      setTriageUnavailable(err.status === 503 || err.code === "model_unavailable");
+      setTriageError(
+        err.message || "AI triage could not be completed. Please try again."
+      );
+    } finally {
+      setTriageLoading(false);
+    }
+  };
+
   const handleSendMessage = async (event) => {
     event.preventDefault();
     setError("");
@@ -168,17 +182,10 @@ export default function TicketDetailPage() {
               </span>
             </div>
           </div>
-          <Link to="/tickets" className="btn btn-secondary">
-            Back to Tickets
-          </Link>
+          <Link to="/tickets" className="btn btn-secondary">Back to Tickets</Link>
         </div>
 
-        {error && (
-          <div className="error-banner" style={{ marginTop: "1rem" }}>
-            {error}
-          </div>
-        )}
-
+        {error && <div className="error-banner" style={{ marginTop: "1rem" }}>{error}</div>}
         <p style={{ marginTop: "1rem", whiteSpace: "pre-wrap" }}>{ticket.description}</p>
 
         {isStaff && (
@@ -202,16 +209,10 @@ export default function TicketDetailPage() {
               <option value="IN_PROGRESS">IN_PROGRESS</option>
               <option value="WAITING_FOR_CUSTOMER">WAITING_FOR_CUSTOMER</option>
               <option value="RESOLVED">RESOLVED</option>
-              {(role === "ADMIN" || ticket.status === "CLOSED") && (
-                <option value="CLOSED">CLOSED</option>
-              )}
+              {(role === "ADMIN" || ticket.status === "CLOSED") && <option value="CLOSED">CLOSED</option>}
             </select>
 
-            <select
-              value={ticket.priority}
-              onChange={(e) => handleUpdate({ priority: e.target.value })}
-              aria-label="Priority"
-            >
+            <select value={ticket.priority} onChange={(e) => handleUpdate({ priority: e.target.value })} aria-label="Priority">
               <option value="LOW">LOW</option>
               <option value="MEDIUM">MEDIUM</option>
               <option value="HIGH">HIGH</option>
@@ -220,69 +221,83 @@ export default function TicketDetailPage() {
 
             <select
               value={ticket.department_id || ""}
-              onChange={(e) =>
-                handleUpdate({ department_id: e.target.value || null })
-              }
+              onChange={(e) => handleUpdate({ department_id: e.target.value || null })}
               aria-label="Department"
             >
               <option value="">No Department</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
 
-            <select
-              value={selectedAgentId}
-              onChange={(e) => setSelectedAgentId(e.target.value)}
-              aria-label="Assign Agent"
-            >
+            <select value={selectedAgentId} onChange={(e) => setSelectedAgentId(e.target.value)} aria-label="Assign Agent">
               <option value="">Unassigned</option>
-              {agents.map((a) => (
-                <option key={a.user_id} value={a.user_id}>
-                  {a.full_name} ({a.role})
-                </option>
-              ))}
+              {agents.map((a) => <option key={a.user_id} value={a.user_id}>{a.full_name} ({a.role})</option>)}
             </select>
-            <button type="button" className="btn btn-secondary" onClick={handleAssign}>
-              Assign
-            </button>
+            <button type="button" className="btn btn-secondary" onClick={handleAssign}>Assign</button>
 
             {ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => handleTransition(resolveTicket)}
-              >
-                Resolve
-              </button>
+              <button type="button" className="btn btn-primary" onClick={() => handleTransition(resolveTicket)}>Resolve</button>
             )}
             {role === "ADMIN" && ticket.status !== "CLOSED" && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => handleTransition(closeTicket)}
-              >
-                Close
-              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => handleTransition(closeTicket)}>Close</button>
             )}
           </div>
         )}
 
-        {(ticket.status === "RESOLVED" ||
-          (ticket.status === "CLOSED" && role === "ADMIN")) && (
+        {(ticket.status === "RESOLVED" || (ticket.status === "CLOSED" && role === "ADMIN")) && (
           <div style={{ marginTop: "1rem" }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => handleTransition(reopenTicket)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => handleTransition(reopenTicket)}>
               Reopen Ticket
             </button>
           </div>
         )}
       </section>
+
+      {isStaff && (
+        <section className="card" aria-labelledby="ai-triage-heading">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+            <div>
+              <h2 id="ai-triage-heading">AI Ticket Triage</h2>
+              <p className="muted-text">Advisory classification only. This will not change ticket status, priority, or department.</p>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={handleRunAITriage} disabled={triageLoading}>
+              {triageLoading ? "Analyzing..." : "Run AI Triage"}
+            </button>
+          </div>
+
+          {triageError && (
+            <div className="error-banner" role="alert" style={{ marginTop: "1rem" }}>
+              {triageUnavailable
+                ? "AI triage is currently unavailable. An administrator must register and activate a valid local model."
+                : triageError}
+            </div>
+          )}
+
+          {triageResult && (
+            <div style={{ marginTop: "1rem", padding: "1rem", border: "1px solid var(--color-border)", borderRadius: "0.5rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <strong>AI suggestion</strong>
+                <span className="muted-text">Not applied automatically</span>
+              </div>
+              <p><strong>Predicted intent:</strong> {triageResult.predicted_intent}</p>
+              <p><strong>Confidence:</strong> {(triageResult.confidence * 100).toFixed(1)}%</p>
+              <p><strong>Suggested department:</strong> {triageResult.suggested_department || "No suggestion"}</p>
+              <p><strong>Model:</strong> {triageResult.model_name} · v{triageResult.model_version}</p>
+              {triageResult.top_k?.length > 0 && (
+                <>
+                  <h3>Top candidate labels</h3>
+                  <ul>
+                    {triageResult.top_k.map((candidate, index) => (
+                      <li key={`${candidate.label}-${index}`}>
+                        {candidate.label} — {(candidate.confidence * 100).toFixed(1)}%
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card">
         <h2>Conversation</h2>
@@ -292,7 +307,7 @@ export default function TicketDetailPage() {
           <form onSubmit={handleSendMessage} style={{ marginTop: "1.25rem" }}>
             <div className="form-group">
               <label htmlFor="reply-body">
-              {isStaff && (isInternalNote || isClosed) ? "Internal Note" : "Reply"}
+                {isStaff && (isInternalNote || isClosed) ? "Internal Note" : "Reply"}
               </label>
               <textarea
                 id="reply-body"
@@ -314,17 +329,11 @@ export default function TicketDetailPage() {
                 Internal Note (hidden from customer)
               </label>
             )}
-            <button type="submit" className="btn btn-primary">
-              Send
-            </button>
+            <button type="submit" className="btn btn-primary">Send</button>
           </form>
         )}
-        {customerMustReopen && (
-          <p className="muted-text">Reopen this resolved ticket before sending another reply.</p>
-        )}
-        {isClosed && !isStaff && (
-          <p className="muted-text">This ticket is closed. An administrator must reopen it before you can reply.</p>
-        )}
+        {customerMustReopen && <p className="muted-text">Reopen this resolved ticket before sending another reply.</p>}
+        {isClosed && !isStaff && <p className="muted-text">This ticket is closed. An administrator must reopen it before you can reply.</p>}
       </section>
     </div>
   );
