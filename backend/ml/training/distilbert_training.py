@@ -10,7 +10,7 @@ from torch.optim import AdamW
 from torch.utils.data import DataLoader
 
 from ml.datasets.distilbert_dataset import build_distilbert_dataloaders
-from ml.datasets.pipeline import prepare_ticket_datasets
+from ml.datasets.pipeline import PreparedDataPipeline, prepare_ticket_datasets
 from ml.datasets.splitter import DatasetSplits
 from ml.evaluation.metrics import (
     ClassificationMetrics,
