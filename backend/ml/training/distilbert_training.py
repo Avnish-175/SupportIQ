@@ -105,6 +105,10 @@ def _train_distilbert_epoch(
     total_samples = 0
     optimizer.zero_grad(set_to_none=True)
 
+    total_batches = len(dataloader)
+    progress_interval = max(1, total_batches // 10)
+    print(f"[DistilBERT] Training batches: {total_batches}", flush=True)
+
     for step, batch in enumerate(dataloader, start=1):
         input_ids = batch["input_ids"].to(device)
         attention_mask = batch["attention_mask"].to(device)
@@ -141,6 +145,10 @@ def _train_distilbert_epoch(
         total_loss += float(loss.item()) * float(gradient_accumulation_steps) * batch_size
         total_correct += int((logits.argmax(dim=-1) == labels).sum().item())
         total_samples += batch_size
+
+        if step % progress_interval == 0 or step == total_batches:
+            percent = 100.0 * step / total_batches
+            print(f"[DistilBERT] Batch {step}/{total_batches} ({percent:.0f}%)", flush=True)
 
     if total_samples == 0:
         return EpochMetrics(loss=0.0, accuracy=0.0, total_samples=0)
@@ -220,6 +228,7 @@ def train_and_evaluate_distilbert(
     history: list[dict[str, Any]] = []
 
     for epoch in range(1, config.num_epochs + 1):
+        print(f"[DistilBERT] Epoch {epoch}/{config.num_epochs} started", flush=True)
         train_metrics = _train_distilbert_epoch(
             model=model,
             dataloader=loaders.train_loader,
@@ -253,6 +262,13 @@ def train_and_evaluate_distilbert(
                 "val_macro_f1": val_metrics.macro_f1,
                 "val_weighted_f1": val_metrics.weighted_f1,
             }
+        )
+
+        print(
+            f"[DistilBERT] Epoch {epoch} complete | "
+            f"train_loss={train_metrics.loss:.4f} | "
+            f"val_macro_f1={val_metrics.macro_f1:.4f}",
+            flush=True,
         )
 
         if val_metrics.macro_f1 > best_val_macro_f1:
