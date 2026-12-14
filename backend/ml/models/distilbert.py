@@ -14,6 +14,7 @@ class DistilBERTConfig:
     pretrained_model_name: str = "distilbert-base-uncased"
     max_length: int = 128
     dropout: float = 0.2
+    local_files_only: bool = False
 
 
 class SupportIQDistilBERTClassifier(nn.Module):
@@ -31,9 +32,9 @@ class SupportIQDistilBERTClassifier(nn.Module):
             raise ValueError("dropout must be finite and in [0, 1).")
 
         self.config = config
-        hf_config = AutoConfig.from_pretrained(config.pretrained_model_name)
+        hf_config = AutoConfig.from_pretrained(config.pretrained_model_name, local_files_only=config.local_files_only)
         self.encoder = AutoModel.from_pretrained(
-            config.pretrained_model_name, config=hf_config
+            config.pretrained_model_name, config=hf_config, local_files_only=config.local_files_only
         )
         hidden_size = int(hf_config.hidden_size)
         self.dropout = nn.Dropout(p=config.dropout)
