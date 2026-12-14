@@ -20,7 +20,12 @@
 - Implement ticket text cleaning, PII redaction, and label encoding.
 - Build Hugging Face `Dataset` adapters for exported PostgreSQL ticket data.
 
-### Phase 3: Transformer + PEFT Training
+### Phase 5: PyTorch Fundamentals & ML Infrastructure
+- Tensor/device utilities (`ml/utils/tensors.py`), `Vocabulary` & `LabelEncoder` (`ml/preprocessing/vocab.py`).
+- `TicketClassificationDataset` and padding `DataLoader` (`ml/datasets/ticket_dataset.py`).
+- `TokenEmbeddingWithPosition`, from-scratch `scaled_dot_product_attention`, `BaselineAttentionClassifier`, and `train_one_epoch` / `evaluate_epoch` / checkpoint utilities.
+
+### Phase 6: Custom Transformer Encoder & Training
 - Implement fine-tuning loop for ticket classification (department, priority, intent).
 - Log metrics (accuracy, macro-F1) and save LoRA adapters.
 
