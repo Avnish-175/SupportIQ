@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
@@ -51,7 +52,7 @@ def add_agent_to_organization(
     db: Session, organization: Organization, payload: AgentAddRequest
 ) -> OrganizationMemberResponse:
     """Add an existing registered user as an AGENT in the organization."""
-    normalized = normalize_email(payload.email)
+    normalized = normalize_email(str(payload.email))
     user = db.scalar(select(User).where(User.email == normalized))
     if user is None or not user.is_active:
         raise AppException(
@@ -80,8 +81,16 @@ def add_agent_to_organization(
         is_active=True,
     )
     db.add(membership)
-    db.commit()
-    db.refresh(membership)
+    try:
+        db.commit()
+        db.refresh(membership)
+    except IntegrityError:
+        db.rollback()
+        raise AppException(
+            message="User is already a member of this organization.",
+            status_code=status.HTTP_409_CONFLICT,
+            code="membership_already_exists",
+        )
 
     return OrganizationMemberResponse(
         membership_id=membership.id,
@@ -111,12 +120,12 @@ def register_customer_for_organization(
             code="organization_not_found",
         )
 
-    normalized = normalize_email(payload.email)
+    normalized = normalize_email(str(payload.email))
     user = db.scalar(select(User).where(User.email == normalized))
 
     if user is None:
         user = User(
-            full_name=payload.full_name.strip(),
+            full_name=payload.full_name,
             email=normalized,
             hashed_password=hash_password(payload.password),
             is_active=True,
@@ -125,8 +134,7 @@ def register_customer_for_organization(
         db.add(user)
         db.flush()
     else:
-        # Verify password before reusing existing account to prevent account takeover
-        # and avoid leaking whether the email already exists.
+        # Verify password before reusing an existing account to prevent account takeover.
         if not user.is_active or not verify_password(
             payload.password, user.hashed_password
         ):
@@ -156,8 +164,17 @@ def register_customer_for_organization(
         is_active=True,
     )
     db.add(membership)
-    db.commit()
-    db.refresh(user)
+    try:
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        # Covers concurrent account creation and duplicate membership attempts.
+        raise AppException(
+            message="Unable to complete customer registration with the provided credentials.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="registration_failed",
+        )
 
     token = create_access_token(subject=str(user.id))
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
