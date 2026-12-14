@@ -1,20 +1,26 @@
-from abc import ABC, abstractmethod
-from dataclasses import dataclass
+"""SupportIQ ML inference package."""
 
+from ml.inference.model_loader import LoadedModelBundle, load_model_bundle, validate_artifacts_exist
+from ml.inference.model_registry import ModelRegistry
+from ml.inference.prediction_service import PredictionService, get_prediction_service
+from ml.inference.predictor import TicketPredictor
+from ml.inference.schemas import (
+    ModelUnavailableError,
+    ModelVersionInfo,
+    PredictionCandidate,
+    TriagePrediction,
+)
 
-@dataclass(frozen=True)
-class PredictionResult:
-    """Structured output returned by the inference service layer."""
-
-    predicted_department: str
-    predicted_priority: str
-    confidence_score: float
-    model_version: str
-
-
-class BasePredictor(ABC):
-    """Abstract inference interface consumed by the application backend."""
-
-    @abstractmethod
-    def predict(self, subject: str, body: str) -> PredictionResult:
-        """Predict department, priority, and confidence for a support ticket."""
+__all__ = [
+    "ModelUnavailableError",
+    "ModelVersionInfo",
+    "PredictionCandidate",
+    "TriagePrediction",
+    "LoadedModelBundle",
+    "validate_artifacts_exist",
+    "load_model_bundle",
+    "ModelRegistry",
+    "TicketPredictor",
+    "PredictionService",
+    "get_prediction_service",
+]

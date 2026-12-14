@@ -1,5 +1,6 @@
 import uuid
 
+from anyio import to_thread
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from app.api.deps import (
 from app.db.session import get_db
 from app.models.ticket import TicketStatus
 from app.models.user import User
+from app.schemas.ai_triage import AITriageResponse
 from app.schemas.ticket import (
     TicketAssignRequest,
     TicketCreateRequest,
@@ -22,7 +24,7 @@ from app.schemas.ticket import (
     TicketResponse,
     TicketUpdateRequest,
 )
-from app.services import ticket_service
+from app.services import ai_triage_service, ticket_service
 
 router = APIRouter(
     prefix="/organizations/{organization_id}/tickets",
@@ -215,4 +217,22 @@ def create_message(
         current_user,
         context.membership.role,
         payload,
+    )
+
+
+@router.post("/{ticket_id}/ai-triage", response_model=AITriageResponse)
+async def ai_triage_ticket(
+    ticket_id: uuid.UUID,
+    context: OrganizationContext = Depends(require_agent),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AITriageResponse:
+    """Run advisory AI intent triage for a ticket (AGENT/ADMIN only)."""
+    return await to_thread.run_sync(
+        ai_triage_service.run_ticket_ai_triage,
+        db,
+        context.organization.id,
+        ticket_id,
+        current_user,
+        context.membership.role,
     )

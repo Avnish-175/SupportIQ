@@ -26,6 +26,13 @@
 - `TokenEmbeddingWithPosition`, from-scratch `scaled_dot_product_attention`, `BaselineAttentionClassifier`, and `train_one_epoch` / `evaluate_epoch` / checkpoint utilities.
 
 ### Phase 6: Custom Transformer Encoder & Training
+- `MultiHeadSelfAttention`, `PositionWiseFeedForward`, `TransformerEncoderLayer`, `TransformerEncoder`, and `SupportIQTransformerClassifier`.
+
+### Phase 7–9: Training, DistilBERT Fine-Tuning & LoRA PEFT
+- Leakage-free `prepare_ticket_datasets`, macro-F1 early stopping, `SupportIQDistilBERTClassifier`, and `SupportIQDistilBERTLoRAClassifier`.
+
+### Phase 10: Inference & AI Triage Integration
+- Local artifact `ModelRegistry`, `PredictionService` (`torch.inference_mode()`), and `POST /api/v1/organizations/{organization_id}/tickets/{ticket_id}/ai-triage`.
 - Implement fine-tuning loop for ticket classification (department, priority, intent).
 - Log metrics (accuracy, macro-F1) and save LoRA adapters.
 
