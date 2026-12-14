@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict
 
+from ml.models.distilbert import DistilBERTConfig, SupportIQDistilBERTClassifier
 from ml.models.transformer import (
     MultiHeadSelfAttention,
     PositionWiseFeedForward,
@@ -18,6 +19,8 @@ __all__ = [
     "TransformerEncoder",
     "TransformerConfig",
     "SupportIQTransformerClassifier",
+    "DistilBERTConfig",
+    "SupportIQDistilBERTClassifier",
 ]
 
 
