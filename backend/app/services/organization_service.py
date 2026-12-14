@@ -3,6 +3,7 @@ import uuid
 
 from fastapi import status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
@@ -21,19 +22,20 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 def _generate_slug(name: str) -> str:
     """Generate a URL-safe slug from an organization name."""
     slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    slug = slug[:120].strip("-")
     if not slug:
         raise AppException(
             message="Unable to generate a valid slug from the organization name.",
             status_code=status.HTTP_400_BAD_REQUEST,
             code="invalid_slug",
         )
-    return slug[:120]
+    return slug
 
 
 def _validate_slug(slug: str) -> str:
     """Normalize and validate an organization slug."""
     normalized = slug.strip().lower()
-    if not SLUG_PATTERN.match(normalized):
+    if not SLUG_PATTERN.fullmatch(normalized):
         raise AppException(
             message="Slug must contain only lowercase letters, numbers, and hyphens.",
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -57,23 +59,31 @@ def create_organization(
         )
 
     org = Organization(
-        name=payload.name.strip(),
+        name=payload.name,
         slug=slug,
         description=payload.description.strip() if payload.description else None,
         is_active=True,
     )
     db.add(org)
-    db.flush()
-
-    membership = Membership(
-        user_id=creator.id,
-        organization_id=org.id,
-        role=MembershipRole.ADMIN,
-        is_active=True,
-    )
-    db.add(membership)
-    db.commit()
-    db.refresh(org)
+    try:
+        db.flush()
+        membership = Membership(
+            user_id=creator.id,
+            organization_id=org.id,
+            role=MembershipRole.ADMIN,
+            is_active=True,
+        )
+        db.add(membership)
+        db.commit()
+        db.refresh(org)
+    except IntegrityError:
+        db.rollback()
+        # The unique slug constraint is authoritative under concurrent requests.
+        raise AppException(
+            message="An organization with this slug already exists.",
+            status_code=status.HTTP_409_CONFLICT,
+            code="slug_already_exists",
+        )
 
     return OrganizationWithRoleResponse(
         id=org.id,
@@ -124,9 +134,9 @@ def update_organization(
 ) -> Organization:
     """Update organization details."""
     if payload.name is not None:
-        organization.name = payload.name.strip()
+        organization.name = payload.name
     if payload.description is not None:
-        organization.description = payload.description.strip()
+        organization.description = payload.description.strip() or None
     if payload.is_active is not None:
         organization.is_active = payload.is_active
 
