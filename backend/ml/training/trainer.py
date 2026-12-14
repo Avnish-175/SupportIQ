@@ -20,15 +20,17 @@ def train_one_epoch(
     max_grad_norm: float = 1.0,
 ) -> EpochMetrics:
     """Run one training epoch with gradient clipping."""
+    model.to(device)
+    criterion.to(device)
     model.train()
     total_loss = 0.0
     total_correct = 0
     total_samples = 0
 
     for batch in dataloader:
-        input_ids = batch["input_ids"].to(device)
-        attention_mask = batch["attention_mask"].to(device)
-        labels = batch["labels"].to(device)
+        input_ids = batch["input_ids"].to(device, non_blocking=True)
+        attention_mask = batch["attention_mask"].to(device, non_blocking=True)
+        labels = batch["labels"].to(device, non_blocking=True)
 
         optimizer.zero_grad(set_to_none=True)
         logits = model(input_ids=input_ids, attention_mask=attention_mask)
@@ -61,15 +63,17 @@ def evaluate_epoch(
     device: torch.device,
 ) -> EpochMetrics:
     """Evaluate a model without gradient tracking."""
+    model.to(device)
+    criterion.to(device)
     model.eval()
     total_loss = 0.0
     total_correct = 0
     total_samples = 0
 
     for batch in dataloader:
-        input_ids = batch["input_ids"].to(device)
-        attention_mask = batch["attention_mask"].to(device)
-        labels = batch["labels"].to(device)
+        input_ids = batch["input_ids"].to(device, non_blocking=True)
+        attention_mask = batch["attention_mask"].to(device, non_blocking=True)
+        labels = batch["labels"].to(device, non_blocking=True)
 
         logits = model(input_ids=input_ids, attention_mask=attention_mask)
         loss = criterion(logits, labels)
@@ -99,7 +103,7 @@ def save_checkpoint(
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
-        "epoch": epoch,
+        "epoch": int(epoch),
         "model_state_dict": model.state_dict(),
         "metadata": metadata or {},
     }
@@ -117,6 +121,8 @@ def load_checkpoint(
     """Load model weights (and optional optimizer state) onto the target device."""
     device = get_device(device_preference)
     checkpoint = torch.load(Path(path), map_location=device, weights_only=True)
+    if not isinstance(checkpoint, dict) or "model_state_dict" not in checkpoint:
+        raise ValueError("Checkpoint is missing the required model_state_dict.")
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
     if optimizer is not None and "optimizer_state_dict" in checkpoint:
