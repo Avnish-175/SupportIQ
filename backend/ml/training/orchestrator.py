@@ -9,7 +9,11 @@ from typing import Any
 
 import torch
 
-from ml.datasets.pipeline import PreparedDataPipeline, prepare_ticket_datasets
+from ml.datasets.pipeline import (
+    SUPPORTED_SOURCES,
+    PreparedDataPipeline,
+    prepare_ticket_datasets,
+)
 from ml.models.classifier import BaselineAttentionClassifier
 from ml.models.transformer import SupportIQTransformerClassifier, TransformerConfig
 from ml.training.distilbert_lora_training import (
@@ -64,6 +68,9 @@ class OrchestratedRunConfig:
             raise ValueError(f"Unsupported architecture(s): {sorted(unsupported)}.")
         if not self.sources or len(set(self.sources)) != len(self.sources):
             raise ValueError("sources must be non-empty and unique.")
+        unsupported_sources = set(self.sources) - SUPPORTED_SOURCES
+        if unsupported_sources:
+            raise ValueError(f"Unsupported dataset source(s): {sorted(unsupported_sources)}.")
         if self.label_field not in {"intent_label", "department_label"}:
             raise ValueError("Unsupported label_field.")
         for name, value in {
@@ -78,6 +85,8 @@ class OrchestratedRunConfig:
         }.items():
             if type(value) is not int or (name != "seed" and value < 1):
                 raise ValueError(f"{name} must be {'an integer' if name == 'seed' else 'a positive integer'}.")
+        if self.device_preference not in {"auto", "cuda", "cpu"}:
+            raise ValueError("device_preference must be one of: auto, cuda, cpu.")
         if not self.base_artifact_dir.strip():
             raise ValueError("base_artifact_dir must be non-empty.")
 
@@ -133,9 +142,9 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
         raise FileExistsError(
             f"Run directory already exists and will not be overwritten: {run_dir}"
         )
-    run_dir.mkdir(parents=True, exist_ok=False)
 
-    set_seed(config.seed)
+    # Prepare shared data before creating the run directory. A dataset/download/
+    # preprocessing failure must not leave an empty directory that blocks retries.
     pipeline: PreparedDataPipeline = prepare_ticket_datasets(
         sources=config.sources,
         label_field=config.label_field,
@@ -143,6 +152,7 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
         max_length=config.max_length,
         seed=config.seed,
     )
+    run_dir.mkdir(parents=True, exist_ok=False)
 
     (run_dir / "dataset_report.json").write_text(
         json.dumps(pipeline.report, indent=2), encoding="utf-8"
@@ -157,7 +167,11 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
 
     for arch in config.architectures:
         arch_dir = run_dir / arch
+        model: torch.nn.Module | None = None
         try:
+            # Reset RNGs for each architecture so initialization and shuffled
+            # training batches start from the same reproducible seed.
+            set_seed(config.seed)
             start = time.perf_counter()
             if arch == "baseline":
                 t_cfg = TrainingRunConfig(
@@ -276,6 +290,8 @@ def run_controlled_training(config: OrchestratedRunConfig) -> dict[str, Any]:
             }
             print(f"[SupportIQ] Failed {arch}: {exc}")
         finally:
+            # Drop the orchestrator's model reference before collecting memory.
+            model = None
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()

@@ -82,22 +82,25 @@ def main(argv: list[str] | None = None) -> None:
         base_artifact_dir=args.base_artifact_dir,
     )
 
+    output_dir = Path(config.base_artifact_dir).resolve() / config.run_id
+    summary = {
+        "run_id": config.run_id,
+        "architectures": list(config.architectures),
+        "sources": list(config.sources),
+        "label_field": config.label_field,
+        "seed": config.seed,
+        "max_length": config.max_length,
+        "batch_size_custom": config.batch_size_custom,
+        "batch_size_hf": config.batch_size_hf,
+        "gradient_accumulation_steps": config.gradient_accumulation_steps,
+        "epochs_custom": config.num_epochs_custom,
+        "epochs_hf": config.num_epochs_hf,
+        "patience": config.patience,
+        "device_preference": config.device_preference,
+        "output_dir": str(output_dir),
+    }
     print("=== SupportIQ Training Run Configuration ===")
-    print(json.dumps(
-        {
-            "run_id": config.run_id,
-            "architectures": list(config.architectures),
-            "sources": list(config.sources),
-            "label_field": config.label_field,
-            "max_length": config.max_length,
-            "batch_size_custom": config.batch_size_custom,
-            "batch_size_hf": config.batch_size_hf,
-            "gradient_accumulation_steps": config.gradient_accumulation_steps,
-            "device_preference": config.device_preference,
-            "output_dir": str(Path(config.base_artifact_dir) / config.run_id),
-        },
-        indent=2,
-    ))
+    print(json.dumps(summary, indent=2))
 
     report = run_controlled_training(config)
     print(f"=== Run {config.run_id} finished ===")
