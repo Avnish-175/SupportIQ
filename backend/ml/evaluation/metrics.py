@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import time
 
 import torch
 import torch.nn as nn
@@ -155,3 +156,55 @@ def evaluate_model_metrics(
         num_classes=num_classes,
         label_names=label_names,
     )
+
+
+@torch.inference_mode()
+def measure_inference_latency(
+    model: nn.Module,
+    dataloader: DataLoader[dict[str, torch.Tensor]],
+    device: torch.device,
+    *,
+    warmup_iterations: int = 5,
+    measurement_iterations: int = 30,
+) -> dict[str, float | int | str]:
+    """Measure model-forward latency on one fixed validation batch."""
+    if type(warmup_iterations) is not int or warmup_iterations < 0:
+        raise ValueError("warmup_iterations must be a non-negative integer.")
+    if type(measurement_iterations) is not int or measurement_iterations < 1:
+        raise ValueError("measurement_iterations must be a positive integer.")
+    try:
+        batch = next(iter(dataloader))
+    except StopIteration as exc:
+        raise ValueError("Cannot measure latency on an empty dataloader.") from exc
+
+    input_ids = batch["input_ids"].to(device)
+    attention_mask = batch["attention_mask"].to(device)
+    batch_size = int(input_ids.size(0))
+    if batch_size < 1:
+        raise ValueError("Latency measurement batch must contain at least one sample.")
+
+    model = model.to(device)
+    model.eval()
+    for _ in range(warmup_iterations):
+        model(input_ids=input_ids, attention_mask=attention_mask)
+
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    started = time.perf_counter()
+    for _ in range(measurement_iterations):
+        model(input_ids=input_ids, attention_mask=attention_mask)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    elapsed = time.perf_counter() - started
+    total_samples = batch_size * measurement_iterations
+    return {
+        "batch_size": batch_size,
+        "warmup_iterations": warmup_iterations,
+        "measurement_iterations": measurement_iterations,
+        "total_samples": total_samples,
+        "total_duration_seconds": elapsed,
+        "milliseconds_per_batch": elapsed * 1000.0 / measurement_iterations,
+        "milliseconds_per_sample": elapsed * 1000.0 / total_samples,
+        "device": str(device),
+        "measurement_source": "validation_batch",
+    }
