@@ -197,6 +197,10 @@ def train_and_evaluate_distilbert(
         dropout=config.dropout,
     )
     model = SupportIQDistilBERTClassifier(model_cfg).to(device)
+    parameter_stats = {
+        "trainable_parameters": sum(p.numel() for p in model.parameters() if p.requires_grad),
+        "total_parameters": sum(p.numel() for p in model.parameters()),
+    }
     optimizer = AdamW(
         model.parameters(),
         lr=config.learning_rate,
@@ -298,6 +302,7 @@ def train_and_evaluate_distilbert(
         "best_epoch": best_epoch,
         "best_val_macro_f1": best_val_macro_f1,
         "duration_seconds": duration_seconds,
+        "parameter_stats": parameter_stats,
         "test_metrics": test_summary,
     }
 
