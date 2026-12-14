@@ -1,0 +1,29 @@
+# SupportIQ ML Roadmap
+
+## Hardware Constraints & Design Principles
+
+- **Target Hardware**: 8 GB System RAM, NVIDIA RTX 2050 (4 GB VRAM).
+- **Strategy**:
+  - Use compact encoder/seq2seq backbones (e.g., DistilBERT, DeBERTa-v3-small, or MiniLM).
+  - Apply **PEFT (LoRA)** to minimize trainable parameters and VRAM usage.
+  - Enable `fp16` mixed precision on CUDA with automatic **CPU fallback** when CUDA is unavailable.
+  - Use small micro-batches with gradient accumulation.
+
+## Phases
+
+### Phase 1 (Current): ML Package Foundation
+- Define dataset loading interfaces (`BaseDatasetLoader`).
+- Define preprocessing and tokenization placeholders.
+- Define model interface (`BaseTicketModel`), training configuration (`TrainingConfig`), evaluation (`Evaluator`), and inference (`BasePredictor`).
+
+### Phase 2: Data & Preprocessing Pipeline
+- Implement ticket text cleaning, PII redaction, and label encoding.
+- Build Hugging Face `Dataset` adapters for exported PostgreSQL ticket data.
+
+### Phase 3: Transformer + PEFT Training
+- Implement fine-tuning loop for ticket classification (department, priority, intent).
+- Log metrics (accuracy, macro-F1) and save LoRA adapters.
+
+### Phase 4: Inference Integration
+- Load active `model_versions` in the inference service layer.
+- Expose async-safe prediction calls for ticket triage.

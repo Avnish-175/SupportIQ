@@ -1,0 +1,14 @@
+from abc import ABC, abstractmethod
+from typing import Any, Dict
+
+
+class BaseTicketModel(ABC):
+    """Abstract base class for SupportIQ Transformer classification models."""
+
+    @abstractmethod
+    def load_weights(self, artifact_path: str, device: str = "cpu") -> None:
+        """Load model weights or PEFT adapters from disk."""
+
+    @abstractmethod
+    def forward(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
+        """Run a forward pass on tokenized inputs."""
