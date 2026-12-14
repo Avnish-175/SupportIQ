@@ -123,17 +123,7 @@ def register_customer_for_organization(
     normalized = normalize_email(str(payload.email))
     user = db.scalar(select(User).where(User.email == normalized))
 
-    if user is None:
-        user = User(
-            full_name=payload.full_name,
-            email=normalized,
-            hashed_password=hash_password(payload.password),
-            is_active=True,
-            is_verified=False,
-        )
-        db.add(user)
-        db.flush()
-    else:
+    if user is not None:
         # Verify password before reusing an existing account to prevent account takeover.
         if not user.is_active or not verify_password(
             payload.password, user.hashed_password
@@ -144,27 +134,38 @@ def register_customer_for_organization(
                 code="registration_failed",
             )
 
-    existing_membership = db.scalar(
-        select(Membership).where(
-            Membership.user_id == user.id,
-            Membership.organization_id == org.id,
+        existing_membership = db.scalar(
+            select(Membership).where(
+                Membership.user_id == user.id,
+                Membership.organization_id == org.id,
+            )
         )
-    )
-    if existing_membership is not None:
-        raise AppException(
-            message="Unable to complete customer registration with the provided credentials.",
-            status_code=status.HTTP_400_BAD_REQUEST,
-            code="registration_failed",
-        )
+        if existing_membership is not None:
+            raise AppException(
+                message="Unable to complete customer registration with the provided credentials.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="registration_failed",
+            )
 
-    membership = Membership(
-        user_id=user.id,
-        organization_id=org.id,
-        role=MembershipRole.CUSTOMER,
-        is_active=True,
-    )
-    db.add(membership)
     try:
+        if user is None:
+            user = User(
+                full_name=payload.full_name,
+                email=normalized,
+                hashed_password=hash_password(payload.password),
+                is_active=True,
+                is_verified=False,
+            )
+            db.add(user)
+            db.flush()
+
+        membership = Membership(
+            user_id=user.id,
+            organization_id=org.id,
+            role=MembershipRole.CUSTOMER,
+            is_active=True,
+        )
+        db.add(membership)
         db.commit()
         db.refresh(user)
     except IntegrityError:
