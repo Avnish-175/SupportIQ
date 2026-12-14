@@ -18,6 +18,7 @@ class PredictionService:
         self.device_preference = device_preference
         self._lock = threading.RLock()
         self._cached_bundle: LoadedModelBundle | None = None
+        self._cached_label_field: str | None = None
 
     def _get_predictor(self, label_field: str = "intent_label") -> TicketPredictor:
         active_info = self.registry.get_active(label_field=label_field)
@@ -26,10 +27,12 @@ class PredictionService:
                 self._cached_bundle is None
                 or self._cached_bundle.info.model_name != active_info.model_name
                 or self._cached_bundle.info.version != active_info.version
+                or self._cached_label_field != label_field
             ):
                 self._cached_bundle = load_model_bundle(
                     active_info, device_preference=self.device_preference
                 )
+                self._cached_label_field = label_field
             return TicketPredictor(self._cached_bundle)
 
     def register_and_activate(self, info: ModelVersionInfo) -> ModelVersionInfo:
@@ -37,6 +40,7 @@ class PredictionService:
             self.registry.register(info)
             activated = self.registry.activate(info.model_name, info.version)
             self._cached_bundle = None
+            self._cached_label_field = None
             return activated
 
     def predict_ticket(
