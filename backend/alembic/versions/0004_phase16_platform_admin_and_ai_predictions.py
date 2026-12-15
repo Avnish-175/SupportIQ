@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0004_phase16_platform_admin_and_ai_predictions"
+revision: str = "0004_platform_admin_predictions"
 down_revision: Union[str, Sequence[str], None] = "0003_phase11_model_versions"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
