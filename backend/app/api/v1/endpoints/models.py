@@ -3,7 +3,11 @@ import uuid
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import OrganizationContext, get_current_user, require_admin
+from app.api.deps import (
+    OrganizationContext,
+    require_admin,
+    require_platform_admin,
+)
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.model_version import ModelVersionRegisterRequest, ModelVersionResponse
@@ -23,11 +27,11 @@ router = APIRouter(
 def register_model(
     payload: ModelVersionRegisterRequest,
     _context: OrganizationContext = Depends(require_admin),
-    current_user: User = Depends(get_current_user),
+    platform_admin: User = Depends(require_platform_admin),
     db: Session = Depends(get_db),
 ) -> ModelVersionResponse:
-    """Register a new local model version (ADMIN only)."""
-    mv = model_version_service.register_model_version(db, current_user, payload)
+    """Register a new local model version (platform ADMIN only)."""
+    mv = model_version_service.register_model_version(db, platform_admin, payload)
     return ModelVersionResponse.model_validate(mv)
 
 
@@ -59,12 +63,12 @@ def get_model(
 def activate_model(
     model_id: uuid.UUID,
     context: OrganizationContext = Depends(require_admin),
-    current_user: User = Depends(get_current_user),
+    platform_admin: User = Depends(require_platform_admin),
     db: Session = Depends(get_db),
 ) -> ModelVersionResponse:
-    """Activate a model version after validating local artifacts (ADMIN only)."""
+    """Activate a model version after validating local artifacts (platform ADMIN only)."""
     mv = model_version_service.activate_model_version(
-        db, context.organization.id, current_user, model_id
+        db, context.organization.id, platform_admin, model_id
     )
     return ModelVersionResponse.model_validate(mv)
 
@@ -73,11 +77,11 @@ def activate_model(
 def deactivate_model(
     model_id: uuid.UUID,
     context: OrganizationContext = Depends(require_admin),
-    current_user: User = Depends(get_current_user),
+    platform_admin: User = Depends(require_platform_admin),
     db: Session = Depends(get_db),
 ) -> ModelVersionResponse:
-    """Deactivate a model version (ADMIN only)."""
+    """Deactivate a model version (platform ADMIN only)."""
     mv = model_version_service.deactivate_model_version(
-        db, context.organization.id, current_user, model_id
+        db, context.organization.id, platform_admin, model_id
     )
     return ModelVersionResponse.model_validate(mv)

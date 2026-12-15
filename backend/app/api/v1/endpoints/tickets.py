@@ -13,15 +13,17 @@ from app.api.deps import (
     require_customer,
 )
 from app.db.session import get_db
-from app.models.ticket import TicketStatus
+from app.models.ticket import TicketPriority, TicketStatus
 from app.models.user import User
 from app.schemas.ai_triage import AITriageResponse
 from app.schemas.ticket import (
+    AuditLogResponse,
     TicketAssignRequest,
     TicketCreateRequest,
     TicketMessageCreateRequest,
     TicketMessageResponse,
     TicketResponse,
+    TicketSummaryResponse,
     TicketUpdateRequest,
 )
 from app.services import ai_triage_service, ticket_service
@@ -50,10 +52,27 @@ def create_ticket(
     return TicketResponse.model_validate(ticket)
 
 
+@router.get("/summary", response_model=TicketSummaryResponse)
+def get_ticket_summary(
+    context: OrganizationContext = Depends(get_organization_context),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TicketSummaryResponse:
+    """Return organization-scoped ticket analytics summary."""
+    return ticket_service.get_ticket_summary(
+        db, context.organization.id, current_user, context.membership.role
+    )
+
+
 @router.get("", response_model=list[TicketResponse])
 def list_tickets(
     status_filter: TicketStatus | None = Query(default=None, alias="status"),
     assigned_filter: str | None = Query(default=None, alias="assigned"),
+    priority_filter: TicketPriority | None = Query(default=None, alias="priority"),
+    department_id: uuid.UUID | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     context: OrganizationContext = Depends(get_organization_context),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -66,8 +85,26 @@ def list_tickets(
         context.membership.role,
         status_filter=status_filter,
         assigned_filter=assigned_filter,
+        priority_filter=priority_filter,
+        department_id=department_id,
+        search=search,
+        limit=limit,
+        offset=offset,
     )
     return [TicketResponse.model_validate(t) for t in tickets]
+
+
+@router.get("/{ticket_id}/audit-logs", response_model=list[AuditLogResponse])
+def list_ticket_audit_logs(
+    ticket_id: uuid.UUID,
+    context: OrganizationContext = Depends(require_agent),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[AuditLogResponse]:
+    """Return audit history for a ticket (AGENT/ADMIN only)."""
+    return ticket_service.list_ticket_audit_logs(
+        db, context.organization.id, ticket_id, current_user, context.membership.role
+    )
 
 
 @router.get("/{ticket_id}", response_model=TicketResponse)

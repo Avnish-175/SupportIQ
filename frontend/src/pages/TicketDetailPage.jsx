@@ -7,6 +7,7 @@ import {
   fetchDepartments,
   fetchOrganizationMembers,
   fetchTicket,
+  fetchTicketAuditLogs,
   fetchTicketMessages,
   reopenTicket,
   resolveTicket,
@@ -35,6 +36,8 @@ export default function TicketDetailPage() {
   const [triageError, setTriageError] = useState("");
   const [triageUnavailable, setTriageUnavailable] = useState(false);
   const [triageResult, setTriageResult] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [sendingMessage, setSendingMessage] = useState(false);
 
   const role = selectedOrganization?.role;
   const isStaff = role === "AGENT" || role === "ADMIN";
@@ -61,10 +64,14 @@ export default function TicketDetailPage() {
       setSelectedAgentId(ticketData.assigned_agent_id || "");
 
       if (isStaff) {
-        const members = await fetchOrganizationMembers(selectedOrganization.id);
+        const [members, logs] = await Promise.all([
+          fetchOrganizationMembers(selectedOrganization.id),
+          fetchTicketAuditLogs(selectedOrganization.id, ticketId).catch(() => []),
+        ]);
         setAgents(
           members.filter((m) => m.is_active && (m.role === "AGENT" || m.role === "ADMIN"))
         );
+        setAuditLogs(logs);
       }
     } catch (err) {
       setError(err.message || "Failed to load ticket.");
@@ -152,7 +159,9 @@ export default function TicketDetailPage() {
 
   const handleSendMessage = async (event) => {
     event.preventDefault();
+    if (sendingMessage) return;
     setError("");
+    setSendingMessage(true);
     try {
       await createTicketMessage(selectedOrganization.id, ticket.id, {
         body: replyBody,
@@ -163,6 +172,8 @@ export default function TicketDetailPage() {
       await loadData();
     } catch (err) {
       setError(err.message || "Failed to send message.");
+    } finally {
+      setSendingMessage(false);
     }
   };
 
@@ -329,12 +340,35 @@ export default function TicketDetailPage() {
                 Internal Note (hidden from customer)
               </label>
             )}
-            <button type="submit" className="btn btn-primary">Send</button>
+            <button type="submit" className="btn btn-primary" disabled={sendingMessage}>
+              {sendingMessage ? "Sending..." : "Send"}
+            </button>
           </form>
         )}
         {customerMustReopen && <p className="muted-text">Reopen this resolved ticket before sending another reply.</p>}
         {isClosed && !isStaff && <p className="muted-text">This ticket is closed. An administrator must reopen it before you can reply.</p>}
       </section>
+
+      {isStaff && (
+        <section className="card">
+          <h2>Audit History</h2>
+          {auditLogs.length === 0 ? (
+            <p className="muted-text">No audit events recorded yet.</p>
+          ) : (
+            <div className="org-list">
+              {auditLogs.map((log) => (
+                <div key={log.id} className="org-item" style={{ flexDirection: "column", alignItems: "flex-start", gap: "0.25rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "0.5rem" }}>
+                    <strong>{log.action.replaceAll("_", " ")}</strong>
+                    <span className="muted-text">{new Date(log.created_at).toLocaleString()}</span>
+                  </div>
+                  <div className="muted-text">By: {log.actor_name || log.actor_id}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models package."""
 
+from app.models.ai_prediction import AIPrediction
 from app.models.audit_log import AuditLog
 from app.models.department import Department
 from app.models.membership import Membership, MembershipRole
@@ -25,4 +26,5 @@ __all__ = [
     "AuditLog",
     "ModelVersion",
     "ModelArchitecture",
+    "AIPrediction",
 ]

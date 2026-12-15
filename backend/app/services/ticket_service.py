@@ -1,11 +1,13 @@
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 
 from fastapi import status
-from sqlalchemy import func, or_, select
+from sqlalchemy import cast, func, or_, select, String
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
+from app.models.audit_log import AuditLog
 from app.models.department import Department
 from app.models.membership import Membership, MembershipRole
 from app.models.organization import Organization
@@ -14,10 +16,12 @@ from app.models.ticket_assignment import TicketAssignment
 from app.models.ticket_message import MessageType, TicketMessage
 from app.models.user import User
 from app.schemas.ticket import (
+    AuditLogResponse,
     TicketAssignRequest,
     TicketCreateRequest,
     TicketMessageCreateRequest,
     TicketMessageResponse,
+    TicketSummaryResponse,
     TicketUpdateRequest,
 )
 from app.services.audit_service import record_audit_log
@@ -225,17 +229,10 @@ def create_ticket(
     return ticket
 
 
-def list_tickets(
-    db: Session,
-    organization_id: uuid.UUID,
-    user: User,
-    role: MembershipRole,
-    status_filter: TicketStatus | None = None,
-    assigned_filter: str | None = None,
-) -> list[Ticket]:
-    """List tickets visible to the current user based on their organization role."""
-    stmt = select(Ticket).where(Ticket.organization_id == organization_id)
-
+def _apply_visibility_scope(
+    stmt, organization_id: uuid.UUID, user: User, role: MembershipRole, assigned_filter: str | None = None
+):
+    stmt = stmt.where(Ticket.organization_id == organization_id)
     if role == MembershipRole.CUSTOMER:
         stmt = stmt.where(Ticket.customer_id == user.id)
     elif role == MembershipRole.AGENT:
@@ -250,12 +247,136 @@ def list_tickets(
                     Ticket.assigned_agent_id.is_(None),
                 )
             )
+    return stmt
+
+
+def list_tickets(
+    db: Session,
+    organization_id: uuid.UUID,
+    user: User,
+    role: MembershipRole,
+    status_filter: TicketStatus | None = None,
+    assigned_filter: str | None = None,
+    priority_filter: TicketPriority | None = None,
+    department_id: uuid.UUID | None = None,
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Ticket]:
+    """List tickets visible to the current user with search, filters, and pagination."""
+    stmt = _apply_visibility_scope(
+        select(Ticket), organization_id, user, role, assigned_filter
+    )
 
     if status_filter is not None:
         stmt = stmt.where(Ticket.status == status_filter)
+    if priority_filter is not None:
+        stmt = stmt.where(Ticket.priority == priority_filter)
+    if department_id is not None:
+        stmt = stmt.where(Ticket.department_id == department_id)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Ticket.subject.ilike(term),
+                Ticket.description.ilike(term),
+                cast(Ticket.ticket_number, String).ilike(term),
+            )
+        )
 
-    stmt = stmt.order_by(Ticket.created_at.desc())
+    stmt = stmt.order_by(Ticket.created_at.desc()).offset(offset).limit(limit)
     return list(db.scalars(stmt).all())
+
+
+def get_ticket_summary(
+    db: Session,
+    organization_id: uuid.UUID,
+    user: User,
+    role: MembershipRole,
+) -> TicketSummaryResponse:
+    """Compute organization-scoped ticket analytics for the dashboard."""
+    stmt = _apply_visibility_scope(select(Ticket), organization_id, user, role)
+    tickets = list(db.scalars(stmt).all())
+
+    dept_rows = db.execute(
+        select(Department.id, Department.name).where(
+            Department.organization_id == organization_id
+        )
+    ).all()
+    dept_names = {dept_id: name for dept_id, name in dept_rows}
+
+    status_counts = Counter(t.status.value for t in tickets)
+    priority_counts = Counter(t.priority.value for t in tickets)
+    dept_counts = Counter(
+        dept_names.get(t.department_id, "Unassigned")
+        if t.department_id
+        else "Unassigned"
+        for t in tickets
+    )
+    daily_counts = Counter(t.created_at.date().isoformat() for t in tickets)
+
+    return TicketSummaryResponse(
+        total=len(tickets),
+        open=status_counts.get(TicketStatus.OPEN.value, 0),
+        in_progress=status_counts.get(TicketStatus.IN_PROGRESS.value, 0),
+        waiting_for_customer=status_counts.get(
+            TicketStatus.WAITING_FOR_CUSTOMER.value, 0
+        ),
+        resolved=status_counts.get(TicketStatus.RESOLVED.value, 0),
+        closed=status_counts.get(TicketStatus.CLOSED.value, 0),
+        unassigned=sum(1 for t in tickets if t.assigned_agent_id is None),
+        by_status=[
+            {"name": s.value, "count": status_counts.get(s.value, 0)}
+            for s in TicketStatus
+        ],
+        by_priority=[
+            {"name": p.value, "count": priority_counts.get(p.value, 0)}
+            for p in TicketPriority
+        ],
+        by_department=[
+            {"name": name, "count": count}
+            for name, count in sorted(dept_counts.items())
+        ],
+        daily_trend=[
+            {"date": day, "count": count}
+            for day, count in sorted(daily_counts.items())[-14:]
+        ],
+    )
+
+
+def list_ticket_audit_logs(
+    db: Session,
+    organization_id: uuid.UUID,
+    ticket_id: uuid.UUID,
+    user: User,
+    role: MembershipRole,
+) -> list[AuditLogResponse]:
+    """Return chronological audit history for a ticket."""
+    ticket = _get_ticket_in_org(db, organization_id, ticket_id)
+    _ensure_ticket_visibility(ticket, user, role)
+
+    rows = db.execute(
+        select(AuditLog, User.full_name)
+        .join(User, User.id == AuditLog.actor_id)
+        .where(
+            AuditLog.organization_id == organization_id,
+            AuditLog.ticket_id == ticket.id,
+        )
+        .order_by(AuditLog.created_at.desc())
+    ).all()
+
+    return [
+        AuditLogResponse(
+            id=log.id,
+            action=log.action,
+            actor_id=log.actor_id,
+            actor_name=actor_name,
+            previous_value=log.previous_value,
+            new_value=log.new_value,
+            created_at=log.created_at,
+        )
+        for log, actor_name in rows
+    ]
 
 
 def get_ticket(

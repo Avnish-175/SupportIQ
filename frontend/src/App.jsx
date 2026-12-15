@@ -3,6 +3,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
 import AppLayout from "./layouts/AppLayout";
 import CreateTicketPage from "./pages/CreateTicketPage";
+import CustomerRegisterPage from "./pages/CustomerRegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import DepartmentsPage from "./pages/DepartmentsPage";
 import LoginPage from "./pages/LoginPage";
@@ -21,6 +22,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/org/:slug/register" element={<CustomerRegisterPage />} />
             <Route
               path="/"
               element={

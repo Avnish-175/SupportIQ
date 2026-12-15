@@ -100,3 +100,31 @@ class TicketResponse(BaseModel):
     updated_at: datetime
     resolved_at: datetime | None
     closed_at: datetime | None
+
+
+class AuditLogResponse(BaseModel):
+    """Ticket audit log entry response."""
+
+    id: uuid.UUID
+    action: str
+    actor_id: uuid.UUID
+    actor_name: str | None = None
+    previous_value: dict | None = None
+    new_value: dict | None = None
+    created_at: datetime
+
+
+class TicketSummaryResponse(BaseModel):
+    """Organization-scoped ticket analytics summary."""
+
+    total: int
+    open: int
+    in_progress: int
+    waiting_for_customer: int
+    resolved: int
+    closed: int
+    unassigned: int
+    by_status: list[dict[str, str | int]]
+    by_priority: list[dict[str, str | int]]
+    by_department: list[dict[str, str | int]]
+    daily_trend: list[dict[str, str | int]]

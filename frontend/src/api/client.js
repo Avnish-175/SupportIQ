@@ -86,6 +86,27 @@ export function fetchOrganizationMembers(organizationId) {
   return apiRequest(`/organizations/${organizationId}/members`);
 }
 
+export function updateOrganization(organizationId, payload) {
+  return apiRequest(`/organizations/${organizationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function addOrganizationAgent(organizationId, payload) {
+  return apiRequest(`/organizations/${organizationId}/agents`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function registerCustomerForOrganization(organizationSlug, payload) {
+  return apiRequest(`/organizations/${organizationSlug}/customers/register`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchDepartments(organizationId) {
   return apiRequest(`/organizations/${organizationId}/departments`);
 }
@@ -104,12 +125,25 @@ export function updateDepartment(organizationId, departmentId, payload) {
   });
 }
 
+export function fetchTicketSummary(organizationId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/summary`);
+}
+
 export function fetchTickets(organizationId, params = {}) {
   const query = new URLSearchParams();
   if (params.status) query.set("status", params.status);
   if (params.assigned) query.set("assigned", params.assigned);
+  if (params.priority) query.set("priority", params.priority);
+  if (params.department_id) query.set("department_id", params.department_id);
+  if (params.search) query.set("search", params.search);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.offset !== undefined) query.set("offset", String(params.offset));
   const qs = query.toString();
   return apiRequest(`/organizations/${organizationId}/tickets${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchTicketAuditLogs(organizationId, ticketId) {
+  return apiRequest(`/organizations/${organizationId}/tickets/${ticketId}/audit-logs`);
 }
 
 export function createTicket(organizationId, payload) {

@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
+from app.models.ai_prediction import AIPrediction
 from app.models.membership import MembershipRole
 from app.models.model_version import ModelVersion
 from app.models.user import User
@@ -62,6 +63,17 @@ def run_ticket_ai_triage(
             code="inference_error",
         )
 
+    db.add(
+        AIPrediction(
+            organization_id=organization_id,
+            ticket_id=ticket.id,
+            model_version_id=active_mv.id,
+            predicted_intent=prediction.predicted_intent,
+            suggested_department=prediction.suggested_department,
+            confidence_score=prediction.confidence,
+            predicted_at=prediction.predicted_at,
+        )
+    )
     record_audit_log(
         db,
         organization_id=organization_id,

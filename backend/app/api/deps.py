@@ -117,3 +117,16 @@ def require_roles(*allowed_roles: MembershipRole):
 require_admin = require_roles(MembershipRole.ADMIN)
 require_agent = require_roles(MembershipRole.AGENT, MembershipRole.ADMIN)
 require_customer = require_roles(MembershipRole.CUSTOMER)
+
+
+def require_platform_admin(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Require platform-administrator privileges (distinct from org ADMIN)."""
+    if not current_user.is_platform_admin:
+        raise AppException(
+            message="Platform administrator privileges are required.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="platform_admin_required",
+        )
+    return current_user

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export default function Navbar() {
@@ -18,19 +18,21 @@ export default function Navbar() {
       <nav className="app-nav" aria-label="Primary">
         {user ? (
           <>
-            <Link to="/">Dashboard</Link>
-            <Link to="/tickets">Tickets</Link>
+            <NavLink to="/" end>
+              Dashboard
+            </NavLink>
+            <NavLink to="/tickets">Tickets</NavLink>
             {selectedOrganization?.role === "ADMIN" && (
               <>
-                <Link to="/departments">Departments</Link>
-                <Link to="/models">Models</Link>
+                <NavLink to="/departments">Departments</NavLink>
+                <NavLink to="/models">Models</NavLink>
               </>
             )}
-            <Link to="/organizations">
+            <NavLink to="/organizations">
               {selectedOrganization
                 ? `${selectedOrganization.name} (${selectedOrganization.role})`
                 : "Organizations"}
-            </Link>
+            </NavLink>
             <button
               type="button"
               className="btn btn-secondary"
@@ -41,8 +43,8 @@ export default function Navbar() {
           </>
         ) : (
           <>
-            <Link to="/login">Sign In</Link>
-            <Link to="/register">Register</Link>
+            <NavLink to="/login">Sign In</NavLink>
+            <NavLink to="/register">Register</NavLink>
           </>
         )}
       </nav>

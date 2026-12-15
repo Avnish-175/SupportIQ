@@ -9,7 +9,8 @@ import {
 import { useAuth } from "../context/AuthContext";
 
 export default function ModelsPage() {
-  const { selectedOrganization } = useAuth();
+  const { user, selectedOrganization } = useAuth();
+  const isPlatformAdmin = Boolean(user?.is_platform_admin);
   const [models, setModels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -139,33 +140,35 @@ export default function ModelsPage() {
                     {new Date(model.created_at).toLocaleString()}
                   </div>
                 </div>
-                {model.is_active ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => handleDeactivate(model)}
-                    disabled={Boolean(actionModelId) || submitting}
-                  >
-                    {actionModelId === model.id ? "Updating..." : "Deactivate"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => handleActivate(model)}
-                    disabled={Boolean(actionModelId) || submitting}
-                  >
-                    {actionModelId === model.id ? "Activating..." : "Activate"}
-                  </button>
-                )}
+                {isPlatformAdmin &&
+                  (model.is_active ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => handleDeactivate(model)}
+                      disabled={Boolean(actionModelId) || submitting}
+                    >
+                      {actionModelId === model.id ? "Updating..." : "Deactivate"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleActivate(model)}
+                      disabled={Boolean(actionModelId) || submitting}
+                    >
+                      {actionModelId === model.id ? "Activating..." : "Activate"}
+                    </button>
+                  ))}
               </div>
             ))}
           </div>
         )}
       </section>
 
-      <section className="card">
-        <h2>Register Model Version</h2>
+      {isPlatformAdmin && (
+        <section className="card">
+          <h2>Register Model Version</h2>
         <form onSubmit={handleRegister}>
           <div className="form-group">
             <label htmlFor="mv-name">Model Name</label>
@@ -204,6 +207,7 @@ export default function ModelsPage() {
           </button>
         </form>
       </section>
+      )}
     </div>
   );
 }

@@ -53,6 +53,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     is_active: bool
     is_verified: bool
+    is_platform_admin: bool = False
     created_at: datetime
 
 
