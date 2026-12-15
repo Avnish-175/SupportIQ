@@ -13,7 +13,7 @@
 - Intent labels are source-namespaced when combining datasets; department mapping is heuristic.
 
 ### Phase 5 — PyTorch infrastructure
-- Tensor/device utilities, vocabulary and label encoding, ticket datasets, embeddings, scaled dot-product attention, baseline classifier, training/evaluation helpers.
+- Tensor/device utilities, vocabulary and label encoding, ticket datasets, embeddings, scaled dot-product attention, baseline classifier, and training/evaluation helpers.
 
 ### Phase 6 — Custom Transformer
 - Implemented a compact Transformer encoder classifier from scratch with input/config validation.
@@ -22,7 +22,7 @@
 - Leakage-aware preprocessing, train-only vocabulary/label encoder fitting, early stopping, macro-F1 evaluation, and baseline-versus-Transformer comparison.
 
 ### Phase 8 — DistilBERT fine-tuning
-- Implemented DistilBERT classifier fine-tuning and comparison using the shared prepared data splits.
+- Implemented DistilBERT classifier fine-tuning and comparison using shared prepared data splits.
 
 ### Phase 9 — LoRA / PEFT
 - Implemented DistilBERT LoRA adapters and four-model comparison workflow.
@@ -35,16 +35,31 @@
 - Admin-only registration/list/detail/activation/deactivation APIs with artifact path restrictions and audit events.
 - Database-backed active model resolution, in-memory model caching, and ticket detail AI triage UI.
 
-## Next phases
+### Phase 12 — Controlled training, evaluation, and model selection
+- Trained and compared baseline, custom Transformer, DistilBERT, and DistilBERT-LoRA on shared data splits.
+- Selected models using validation Macro F1; held-out test metrics were reserved for final reporting.
+- Added model size, parameter counts, training duration, and forward-pass inference latency measurements.
 
-### Phase 12 — Model training, evaluation, and selection
-- Train supported models only after the local dataset/artifact setup is ready.
-- Evaluate accuracy, precision, recall, macro-F1, per-class performance, inference latency, and model size.
-- Measure inference latency on a fixed validation batch after restoring each model’s best checkpoint; keep held-out test data for final predictive metrics only.
-- Compare baseline, custom Transformer, full DistilBERT, and LoRA on identical splits.
-- Select an active model based on measured results, not assumptions.
+### Phase 13 — Training execution and benchmark preparation
+- Added a CLI for controlled sequential architecture runs, progress reporting, failure isolation, and recovery guidance.
+- Added visible epoch/batch progress logging so long-running training stages provide feedback.
 
-### Later — Production data and expanded tasks
+### Phase 14 — Production model registration and AI triage integration
+- Registered benchmark-v2 DistilBERT as the recommended intent model and the baseline architecture as a lightweight fallback.
+- Hardened idempotent registration so an existing model/version is accepted only when architecture, label field, and resolved artifact directory match.
+- Kept activation as an explicit administrator action; AI triage uses the active database-registered model and remains advisory.
+
+### Phase 15 — Final integration and project closeout
+- Reviewed the ticket detail AI triage flow and updated the project README with architecture, setup guidance, benchmark results, model activation workflow, and limitations.
+- Project is prepared for demonstration and resume presentation, subject to local environment setup and runtime verification.
+
+## Future improvements (not part of the completed scope)
+
 - Build a privacy-conscious process for collecting and annotating real SupportIQ tickets.
-- Evaluate domain shift and calibration on held-out real tickets.
-- Add urgency, sentiment, or department prediction only when reliable labeled data exists.
+- Evaluate domain shift, calibration, and model quality on held-out real SupportIQ tickets.
+- Add urgency, sentiment, or independently trained department prediction only when reliable ground-truth labels are available.
+- Complete deployment hardening, monitoring, backups, and operational validation before production use.
+
+## Verification boundary
+
+The benchmark training run was completed by the project owner and its reported metrics are documented in the README. Repository reviews in this project were static inspections unless explicitly stated otherwise. Database migrations, fresh-environment installation, automated tests, production builds, and full end-to-end deployment have not been independently executed as part of project closeout.
