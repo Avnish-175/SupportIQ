@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { registerCustomerForOrganization, setAuthToken } from "../api/client";
 
 export default function CustomerRegisterPage() {
   const { slug } = useParams();
-  const navigate = useNavigate();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,8 +22,7 @@ export default function CustomerRegisterPage() {
         password,
       });
       setAuthToken(data.access_token);
-      navigate("/organizations");
-      window.location.reload();
+      window.location.assign("/organizations");
     } catch (err) {
       setError(err.message || "Unable to complete customer registration.");
     } finally {
