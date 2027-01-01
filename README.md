@@ -43,7 +43,9 @@ cp .env.example .env
 npm run dev
 ```
 
-## AI Benchmark Summary (`supportiq-benchmark-v2`)
+## Local-Run AI Benchmark Results (`supportiq-benchmark-v2`)
+
+> These are local-run results. The trained model checkpoints and benchmark output artifacts are not committed in this repository.
 
 Evaluated on combined `banking77` + `bitext` (`intent_label`, 106 classes):
 
